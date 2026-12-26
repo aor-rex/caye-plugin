@@ -1,0 +1,119 @@
+{
+  "id": "com.aorrex.nuviobridge",
+  "name": "Nuvio Bridge",
+  "icon": "assets/icon.svg",
+  "description": "Imports your Nuvio Cloud library and watch progress into Caye. One-way only: Nuvio to Caye.",
+  "tags": [
+    "movies",
+    "shows"
+  ],
+  "publisher": "aor-rex",
+  "version": "0.1.0",
+  "license": "MIT",
+  "sdk": "^1.0.0",
+  "backend": "backend.js",
+  "sourceMap": "backend.js.map",
+  "resourceClass": "ordinary",
+  "dataVersion": 1,
+  "permissions": [
+    "http:https://api.nuvio.tv",
+    "secrets.read",
+    "records"
+  ],
+  "providers": [
+    {
+      "id": "com.aorrex.nuviobridge:tracker",
+      "name": "Nuvio",
+      "methods": [
+        "tracker.pull",
+        "tracker.push"
+      ],
+      "kinds": [],
+      "connectionScopes": [
+        "personal"
+      ],
+      "tracks": [
+        {
+          "providerId": "com.aorrex.nuviobridge:tracker",
+          "type": "movie",
+          "tag": "tmdbid",
+          "tagTypes": [
+            "movie"
+          ]
+        },
+        {
+          "providerId": "com.aorrex.nuviobridge:tracker",
+          "type": "series",
+          "tag": "tmdbid",
+          "tagTypes": [
+            "tv"
+          ]
+        }
+      ]
+    }
+  ],
+  "kinds": [],
+  "connectionFields": [
+    {
+      "id": "email",
+      "label": "Nuvio email",
+      "kind": "text",
+      "required": true,
+      "scope": "personal",
+      "hint": "Email address of your Nuvio account."
+    },
+    {
+      "id": "password",
+      "label": "Nuvio password",
+      "kind": "secret",
+      "required": true,
+      "scope": "personal",
+      "hint": "Used only to sign in to the official Nuvio Cloud API (api.nuvio.tv)."
+    },
+    {
+      "id": "profile",
+      "label": "Nuvio profile",
+      "kind": "choice",
+      "required": true,
+      "default": "1",
+      "scope": "personal",
+      "hint": "Which Nuvio profile to import. Create one Caye connection per Nuvio profile you want to sync.",
+      "options": [
+        {
+          "value": "1",
+          "label": "Profile 1"
+        },
+        {
+          "value": "2",
+          "label": "Profile 2"
+        },
+        {
+          "value": "3",
+          "label": "Profile 3"
+        },
+        {
+          "value": "4",
+          "label": "Profile 4"
+        },
+        {
+          "value": "5",
+          "label": "Profile 5"
+        },
+        {
+          "value": "6",
+          "label": "Profile 6"
+        }
+      ]
+    },
+    {
+      "id": "watchHistory",
+      "label": "Include watch history",
+      "kind": "boolean",
+      "required": false,
+      "default": "false",
+      "scope": "personal",
+      "hint": "Also read Nuvio's watch history to mark watched movies as completed and count watched episodes."
+    }
+  ],
+  "releaseNotes": "First release: one-way import of your Nuvio library, watch progress and optional watch history into Caye."
+}

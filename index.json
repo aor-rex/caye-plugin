@@ -1,0 +1,24 @@
+{
+  "publisher": "aor-rex",
+  "releases": [
+    {
+      "pluginId": "com.aorrex.nuviobridge",
+      "name": "Nuvio Bridge",
+      "version": "0.1.0",
+      "url": "https://github.com/aor-rex/nuviobridge/releases/download/v0.1.0/nuviobridge-0.1.0.caye.zip",
+      "digest": "b708745b7a81589b20e301441450bd6751d28f6b65a84ff348eff8120a1bae54",
+      "publisher": "aor-rex",
+      "sdk": "^1.0.0",
+      "notes": "First release: one-way import of your Nuvio library, watch progress and optional watch history into Caye.",
+      "description": "Imports your Nuvio Cloud library and watch progress into Caye. One-way only: Nuvio to Caye.",
+      "tags": [
+        "movies",
+        "shows"
+      ],
+      "capabilities": [
+        "integration"
+      ],
+      "icon": "https://raw.githubusercontent.com/aor-rex/nuviobridge/main/assets/icon.svg"
+    }
+  ]
+}

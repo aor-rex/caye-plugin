@@ -1,0 +1,67 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build, typecheck and test
+        run: npm run check
+
+      - name: Check tag matches plugin version
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const manifest = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
+            const expected = "v" + manifest.version;
+            if (process.env.GITHUB_REF_NAME !== expected) {
+              console.error(`Tag ${process.env.GITHUB_REF_NAME} does not match manifest version ${expected}`);
+              process.exit(1);
+            }
+          '
+
+      - name: Pack Caye plugin archive
+        run: npm run pack
+
+      - name: Create GitHub release with plugin archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="$(node -e 'const fs=require("node:fs"); console.log(JSON.parse(fs.readFileSync("manifest.json","utf8")).releaseNotes || "")')"
+          gh release create "$GITHUB_REF_NAME" dist/*.caye.zip \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Nuvio Bridge $GITHUB_REF_NAME" \
+            --notes "$NOTES" \
+            --verify-tag
+
+      - name: Update Caye repository index
+        run: |
+          git fetch --depth=1 origin main
+          git checkout -B main FETCH_HEAD
+          node scripts/update-index.mjs --tag "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY"
+          if [ -n "$(git status --porcelain -- index.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add index.json
+            git commit -m "Update repository index for $GITHUB_REF_NAME"
+            git push origin HEAD:main
+          fi
