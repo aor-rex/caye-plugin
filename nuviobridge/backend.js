@@ -1,4 +1,4 @@
-/*! Nuvio Bridge v0.1.1 — MIT License */
+/*! Nuvio Bridge v0.1.2 — MIT License */
 "use strict";
 (() => {
   // src/errors.ts
@@ -133,13 +133,31 @@ ${password}`,
     if (!/^https:\/\/[^\s]+$/i.test(url)) return void 0;
     return url;
   }
-  function parseTmdbContentId(value) {
+  function parseContentIdentity(value) {
     if (typeof value !== "string") return null;
-    const match = /^tmdb:(\d{1,12})$/i.exec(value.trim());
-    if (!match) return null;
-    const id = Number(match[1]);
-    if (!Number.isSafeInteger(id) || id <= 0) return null;
-    return String(id);
+    const text = value.trim();
+    const tmdb = /^tmdb:(\d{1,12})$/i.exec(text);
+    if (tmdb) {
+      const id = Number(tmdb[1]);
+      if (!Number.isSafeInteger(id) || id <= 0) return null;
+      return { tag: "tmdbid", id: String(id) };
+    }
+    const imdb = /^(?:imdb:)?(tt\d{7,10})(?::.*)?$/i.exec(text);
+    if (imdb) return { tag: "imdbid", id: imdb[1].toLowerCase() };
+    return null;
+  }
+  function skippedExample(value) {
+    if (typeof value !== "string") return null;
+    const text = value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+    if (!text) return null;
+    const characters = Array.from(text);
+    return characters.length > 48 ? characters.slice(0, 48).join("") : text;
+  }
+  function contentIdOf(row) {
+    return row.content_id ?? row.contentId ?? row.id;
+  }
+  function contentKindOf(row) {
+    return row.content_type ?? row.contentType ?? row.type;
   }
   function parseContentKind(value) {
     if (typeof value !== "string") return null;
@@ -162,23 +180,30 @@ ${password}`,
     if (season < 0 || season > 999 || episode < 1 || episode > 9999) return null;
     return `${season}:${episode}`;
   }
-  function tmdbPageUrl(kind, tmdbId) {
-    return `https://www.themoviedb.org/${kind === "movie" ? "movie" : "tv"}/${tmdbId}`;
+  function entryUrl(kind, identity) {
+    if (identity.tag === "imdbid") return `https://www.imdb.com/title/${identity.id}`;
+    return `https://www.themoviedb.org/${kind === "movie" ? "movie" : "tv"}/${identity.id}`;
   }
-  function buildRevision(kind, tmdbId, status, progress, lastWatched) {
+  function buildRevision(kind, identity, status, progress, lastWatched) {
     const watched = Math.max(0, Math.trunc(lastWatched));
-    return `nuvio.v1:${kind}:${tmdbId}:${status}:${progress}:${watched}`;
+    return `nuvio.v2:${kind}:${identity.tag}:${identity.id}:${status}:${progress}:${watched}`;
   }
   function buildEntries(input) {
     const items = /* @__PURE__ */ new Map();
-    const stats = { movies: 0, series: 0, skippedNonTmdb: 0, skippedInvalid: 0 };
-    const getItem = (kind, tmdbId) => {
-      const key = `${kind}:${tmdbId}`;
+    const stats = { movies: 0, series: 0, skippedNonTmdb: 0, skippedInvalid: 0, skippedExamples: [] };
+    const noteSkipped = (value) => {
+      const example = skippedExample(value);
+      if (example && !stats.skippedExamples.includes(example) && stats.skippedExamples.length < 3) {
+        stats.skippedExamples.push(example);
+      }
+    };
+    const getItem = (kind, identity) => {
+      const key = `${kind}:${identity.tag}:${identity.id}`;
       let item = items.get(key);
       if (!item) {
         item = {
           kind,
-          tmdbId,
+          identity,
           inLibrary: false,
           lastWatched: 0,
           movieStarted: false,
@@ -196,17 +221,19 @@ ${password}`,
         stats.skippedInvalid += 1;
         return null;
       }
-      const tmdbId = parseTmdbContentId(row.content_id);
-      if (!tmdbId) {
+      const rawContentId = contentIdOf(row);
+      const identity = parseContentIdentity(rawContentId);
+      if (!identity) {
         stats.skippedNonTmdb += 1;
+        noteSkipped(rawContentId);
         return null;
       }
-      const kind = parseContentKind(row.content_type);
+      const kind = parseContentKind(contentKindOf(row));
       if (!kind) {
         stats.skippedInvalid += 1;
         return null;
       }
-      return { item: getItem(kind, tmdbId), row };
+      return { item: getItem(kind, identity), row };
     };
     const rowsOf = (value) => Array.isArray(value) ? value : [];
     for (const raw of rowsOf(input.library)) {
@@ -214,7 +241,7 @@ ${password}`,
       if (!resolved) continue;
       const { item, row } = resolved;
       item.inLibrary = true;
-      const title = cleanText(row.name, 300);
+      const title = cleanText(row.name ?? row.title, 300);
       if (title) item.title = title;
       const poster = httpsUrl(row.poster);
       if (poster) item.poster = poster;
@@ -251,7 +278,7 @@ ${password}`,
       const watchedAt = finiteNumber(row.watched_at) ?? 0;
       if (watchedAt > item.lastWatched) item.lastWatched = watchedAt;
       if (!item.title) {
-        const title = cleanText(row.title, 300);
+        const title = cleanText(row.title ?? row.name, 300);
         if (title) item.title = title;
       }
       if (item.kind === "movie") {
@@ -293,11 +320,11 @@ ${password}`,
       else return null;
     }
     const entry = {
-      ref: { providerId: TRACKER_PROVIDER_ID, type: item.kind, nativeId: item.tmdbId },
-      revision: buildRevision(item.kind, item.tmdbId, status, progress, item.lastWatched),
+      ref: { providerId: TRACKER_PROVIDER_ID, type: item.kind, nativeId: item.identity.id },
+      revision: buildRevision(item.kind, item.identity, status, progress, item.lastWatched),
       status,
-      ids: { tmdbid: item.tmdbId },
-      url: tmdbPageUrl(item.kind, item.tmdbId)
+      ids: { [item.identity.tag]: item.identity.id },
+      url: entryUrl(item.kind, item.identity)
     };
     if (item.kind === "series") entry.progress = progress;
     if (item.title) entry.title = item.title;
@@ -309,7 +336,7 @@ ${password}`,
   // src/nuvio.ts
   var NUVIO_BASE_URL = "https://api.nuvio.tv";
   var NUVIO_PUBLISHABLE_KEY = "sb_publishable_1Clq8rlTVACkdcZuqr6_AD__xUUC_EN";
-  var REQUEST_TIMEOUT_MS = 15e3;
+  var REQUEST_TIMEOUT_MS = 8e3;
   var EXPIRY_MARGIN_MS = 6e4;
   var SESSION_REJECTED = "Nuvio rejected this session. Check the email and password saved on this connection.";
   function headerValue(headers, name) {
@@ -898,7 +925,13 @@ ${password}`,
     const parts = [
       `Nuvio Bridge: profile ${JSON.stringify(profile.name)} (#${profile.index}) imported ${stats.movies} movie${stats.movies === 1 ? "" : "s"} and ${stats.series} series${stats.series === 1 ? "" : "s"}`
     ];
-    if (skipped > 0) parts.push(`${skipped} row${skipped === 1 ? "" : "s"} without a usable TMDB ID skipped`);
+    if (skipped > 0) {
+      let part = `${skipped} row${skipped === 1 ? "" : "s"} without a usable TMDB/IMDb ID skipped`;
+      if (stats.skippedExamples.length > 0) {
+        part += ` (e.g. ${stats.skippedExamples.map((ex) => JSON.stringify(ex)).join(", ")})`;
+      }
+      parts.push(part);
+    }
     try {
       await caye.log(parts.join("; ") + ".");
     } catch {

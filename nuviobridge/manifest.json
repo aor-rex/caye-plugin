@@ -8,7 +8,7 @@
     "shows"
   ],
   "publisher": "aor-rex",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "MIT",
   "sdk": "^1.0.0",
   "backend": "backend.js",
@@ -97,7 +97,7 @@
       "hint": "Also read Nuvio's watch history to mark watched movies as completed and count watched episodes."
     }
   ],
-  "releaseNotes": "Uses the Nuvio logo as the plugin icon and lets you pick the real Nuvio profile (profile name and number) on the connection page. The profile field is now optional and accepts a profile name or number; existing connections keep working.",
+  "releaseNotes": "Fixes imports for Nuvio libraries saved with IMDb IDs (tt\u2026), which were previously skipped. Adds a diagnostic sample of unrecognized IDs to the sync log, tightens request timeouts, and keeps the real-profile picker from v0.1.1.",
   "actions": [
     {
       "id": "com.aorrex.nuviobridge:profiles",

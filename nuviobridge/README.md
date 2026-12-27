@@ -10,7 +10,7 @@ A [Caye](https://usecaye.com/) personal tracker plugin that imports your Nuvio C
 
 - Your Nuvio library and watch progress for one Nuvio profile per Caye connection. After the first connection test or sync, the connection page lists your real Nuvio profiles with their name and number (for example `#1 Main`, `#2 Kids`).
 - Optional watch history (off by default), used to mark movies as completed and count watched episodes.
-- Entries are matched by TMDB ID (`tmdbid`) for movies and series. Non-TMDB rows are skipped.
+- Entries are matched by TMDB ID (`tmdbid`) or IMDb ID (`imdbid`) for movies and series. Rows with other ID formats (e.g. `trakt:…`) are skipped; the sync log shows a few sample skipped IDs so new formats can be recognised.
 
 Caye's tracker protocol carries status and progress only, so ratings, total episode counts and exact millisecond resume positions are not included in this version.
 

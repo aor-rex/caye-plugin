@@ -9,7 +9,7 @@ export const NUVIO_BASE_URL = "https://api.nuvio.tv"
 /** Nuvio's public publishable key from the official API documentation (client-safe, not a secret). */
 export const NUVIO_PUBLISHABLE_KEY = "sb_publishable_1Clq8rlTVACkdcZuqr6_AD__xUUC_EN"
 
-const REQUEST_TIMEOUT_MS = 15_000
+const REQUEST_TIMEOUT_MS = 8_000
 const EXPIRY_MARGIN_MS = 60_000
 const SESSION_REJECTED = "Nuvio rejected this session. Check the email and password saved on this connection."
 

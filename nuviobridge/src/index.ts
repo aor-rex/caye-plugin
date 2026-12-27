@@ -106,7 +106,13 @@ async function logSummary(profile: NuvioProfile, stats: MappingStats): Promise<v
   const parts = [
     `Nuvio Bridge: profile ${JSON.stringify(profile.name)} (#${profile.index}) imported ${stats.movies} movie${stats.movies === 1 ? "" : "s"} and ${stats.series} series${stats.series === 1 ? "" : "s"}`,
   ]
-  if (skipped > 0) parts.push(`${skipped} row${skipped === 1 ? "" : "s"} without a usable TMDB ID skipped`)
+  if (skipped > 0) {
+    let part = `${skipped} row${skipped === 1 ? "" : "s"} without a usable TMDB/IMDb ID skipped`
+    if (stats.skippedExamples.length > 0) {
+      part += ` (e.g. ${stats.skippedExamples.map((ex) => JSON.stringify(ex)).join(", ")})`
+    }
+    parts.push(part)
+  }
   try {
     await caye.log(parts.join("; ") + ".")
   } catch {

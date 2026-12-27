@@ -15,10 +15,18 @@ export interface MappingInput {
 export interface MappingStats {
   movies: number
   series: number
-  /** Rows whose content_id was not a usable tmdb:<id> pair. */
+  /** Rows whose content_id was not a usable tmdb:<id> / IMDb tt<id> pair. */
   skippedNonTmdb: number
   /** Rows with an unusable shape or content_type. */
   skippedInvalid: number
+  /** First few distinct skipped content_id values, for diagnosing unknown ID formats in logs. */
+  skippedExamples: string[]
+}
+
+/** External ID a Nuvio row is keyed by: TMDB numeric id, or IMDb tt id. */
+export interface ContentIdentity {
+  tag: "tmdbid" | "imdbid"
+  id: string
 }
 
 export interface MappingResult {
@@ -28,7 +36,7 @@ export interface MappingResult {
 
 interface MergedItem {
   kind: ContentKind
-  tmdbId: string
+  identity: ContentIdentity
   inLibrary: boolean
   title?: string
   poster?: string
@@ -81,14 +89,49 @@ function httpsUrl(value: unknown, maxLength = 1000): string | undefined {
   return url
 }
 
-/** Nuvio content_id values are "tmdb:<id>" for TMDB-backed items; everything else is skipped in v1. */
-export function parseTmdbContentId(value: unknown): string | null {
+/**
+ * Nuvio content_id values seen in the wild:
+ * - "tmdb:<id>" for TMDB-backed items
+ * - bare IMDb ids ("tt0137523", optionally with an ":season:episode" suffix on
+ *   progress rows) or "imdb:tt0137523" for Stremio/Cinemeta-backed items
+ * Everything else (trakt:, simkl:, kitsu:, addon-specific ids) is skipped and
+ * sampled into the sync log so new formats can be recognised.
+ */
+export function parseContentIdentity(value: unknown): ContentIdentity | null {
   if (typeof value !== "string") return null
-  const match = /^tmdb:(\d{1,12})$/i.exec(value.trim())
-  if (!match) return null
-  const id = Number(match[1])
-  if (!Number.isSafeInteger(id) || id <= 0) return null
-  return String(id)
+  const text = value.trim()
+  const tmdb = /^tmdb:(\d{1,12})$/i.exec(text)
+  if (tmdb) {
+    const id = Number(tmdb[1])
+    if (!Number.isSafeInteger(id) || id <= 0) return null
+    return { tag: "tmdbid", id: String(id) }
+  }
+  const imdb = /^(?:imdb:)?(tt\d{7,10})(?::.*)?$/i.exec(text)
+  if (imdb) return { tag: "imdbid", id: imdb[1].toLowerCase() }
+  return null
+}
+
+/** Backwards-compatible TMDB-only view of parseContentIdentity. */
+export function parseTmdbContentId(value: unknown): string | null {
+  const identity = parseContentIdentity(value)
+  return identity && identity.tag === "tmdbid" ? identity.id : null
+}
+
+/** Display-safe sample of a skipped content_id for the sync log. */
+export function skippedExample(value: unknown): string | null {
+  if (typeof value !== "string") return null
+  const text = value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim()
+  if (!text) return null
+  const characters = Array.from(text)
+  return characters.length > 48 ? characters.slice(0, 48).join("") : text
+}
+
+function contentIdOf(row: Record<string, unknown>): unknown {
+  return row.content_id ?? row.contentId ?? row.id
+}
+
+function contentKindOf(row: Record<string, unknown>): unknown {
+  return row.content_type ?? row.contentType ?? row.type
 }
 
 export function parseContentKind(value: unknown): ContentKind | null {
@@ -117,25 +160,26 @@ export function parseEpisodeKey(seasonRaw: unknown, episodeRaw: unknown): string
   return `${season}:${episode}`
 }
 
-function tmdbPageUrl(kind: ContentKind, tmdbId: string): string {
-  return `https://www.themoviedb.org/${kind === "movie" ? "movie" : "tv"}/${tmdbId}`
+function entryUrl(kind: ContentKind, identity: ContentIdentity): string {
+  if (identity.tag === "imdbid") return `https://www.imdb.com/title/${identity.id}`
+  return `https://www.themoviedb.org/${kind === "movie" ? "movie" : "tv"}/${identity.id}`
 }
 
 /**
  * Stable opaque revision describing everything Nuvio Bridge reports for an entry.
  * Changing status, episode count or last-watched time produces a new revision.
  */
-export function buildRevision(kind: ContentKind, tmdbId: string, status: TrackerStatus, progress: number, lastWatched: number): string {
+export function buildRevision(kind: ContentKind, identity: ContentIdentity, status: TrackerStatus, progress: number, lastWatched: number): string {
   const watched = Math.max(0, Math.trunc(lastWatched))
-  return `nuvio.v1:${kind}:${tmdbId}:${status}:${progress}:${watched}`
+  return `nuvio.v2:${kind}:${identity.tag}:${identity.id}:${status}:${progress}:${watched}`
 }
 
 /**
  * Merges Nuvio library, watch progress and optional watch history rows into Caye
  * tracker entries keyed by TMDB ID.
  *
- * Rules (approved v1):
- * - Only tmdb:<digits> content IDs with content_type movie|series are imported.
+ * Rules:
+ * - Only tmdb:<digits> and IMDb tt<digits> content IDs with content_type movie|series are imported.
  * - Library-only titles are "planning".
  * - A movie is "completed" when Nuvio's watch progress reached 90% or watch history
  *   lists it; partial progress makes it "in-progress".
@@ -146,15 +190,22 @@ export function buildRevision(kind: ContentKind, tmdbId: string, status: Tracker
  */
 export function buildEntries(input: MappingInput): MappingResult {
   const items = new Map<string, MergedItem>()
-  const stats: MappingStats = { movies: 0, series: 0, skippedNonTmdb: 0, skippedInvalid: 0 }
+  const stats: MappingStats = { movies: 0, series: 0, skippedNonTmdb: 0, skippedInvalid: 0, skippedExamples: [] }
 
-  const getItem = (kind: ContentKind, tmdbId: string): MergedItem => {
-    const key = `${kind}:${tmdbId}`
+  const noteSkipped = (value: unknown): void => {
+    const example = skippedExample(value)
+    if (example && !stats.skippedExamples.includes(example) && stats.skippedExamples.length < 3) {
+      stats.skippedExamples.push(example)
+    }
+  }
+
+  const getItem = (kind: ContentKind, identity: ContentIdentity): MergedItem => {
+    const key = `${kind}:${identity.tag}:${identity.id}`
     let item = items.get(key)
     if (!item) {
       item = {
         kind,
-        tmdbId,
+        identity,
         inLibrary: false,
         lastWatched: 0,
         movieStarted: false,
@@ -173,17 +224,19 @@ export function buildEntries(input: MappingInput): MappingResult {
       stats.skippedInvalid += 1
       return null
     }
-    const tmdbId = parseTmdbContentId(row.content_id)
-    if (!tmdbId) {
+    const rawContentId = contentIdOf(row)
+    const identity = parseContentIdentity(rawContentId)
+    if (!identity) {
       stats.skippedNonTmdb += 1
+      noteSkipped(rawContentId)
       return null
     }
-    const kind = parseContentKind(row.content_type)
+    const kind = parseContentKind(contentKindOf(row))
     if (!kind) {
       stats.skippedInvalid += 1
       return null
     }
-    return { item: getItem(kind, tmdbId), row }
+    return { item: getItem(kind, identity), row }
   }
 
   const rowsOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
@@ -193,7 +246,7 @@ export function buildEntries(input: MappingInput): MappingResult {
     if (!resolved) continue
     const { item, row } = resolved
     item.inLibrary = true
-    const title = cleanText(row.name, 300)
+    const title = cleanText(row.name ?? row.title, 300)
     if (title) item.title = title
     const poster = httpsUrl(row.poster)
     if (poster) item.poster = poster
@@ -235,7 +288,7 @@ export function buildEntries(input: MappingInput): MappingResult {
     if (watchedAt > item.lastWatched) item.lastWatched = watchedAt
 
     if (!item.title) {
-      const title = cleanText(row.title, 300)
+      const title = cleanText(row.title ?? row.name, 300)
       if (title) item.title = title
     }
 
@@ -285,11 +338,11 @@ function toEntry(item: MergedItem): TrackerEntry | null {
   }
 
   const entry: TrackerEntry = {
-    ref: { providerId: TRACKER_PROVIDER_ID, type: item.kind, nativeId: item.tmdbId },
-    revision: buildRevision(item.kind, item.tmdbId, status, progress, item.lastWatched),
+    ref: { providerId: TRACKER_PROVIDER_ID, type: item.kind, nativeId: item.identity.id },
+    revision: buildRevision(item.kind, item.identity, status, progress, item.lastWatched),
     status,
-    ids: { tmdbid: item.tmdbId },
-    url: tmdbPageUrl(item.kind, item.tmdbId),
+    ids: { [item.identity.tag]: item.identity.id },
+    url: entryUrl(item.kind, item.identity),
   }
 
   if (item.kind === "series") entry.progress = progress

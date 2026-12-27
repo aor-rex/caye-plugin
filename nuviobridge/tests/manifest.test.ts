@@ -10,7 +10,7 @@ const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 const lock = JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8"))
 
 test("manifest, package.json and lockfile versions match", () => {
-  assert.equal(manifest.version, "0.1.1")
+  assert.equal(manifest.version, "0.1.2")
   assert.equal(pkg.version, manifest.version)
   assert.equal(lock.version, manifest.version)
   assert.equal(lock.packages[""].version, manifest.version)
@@ -30,6 +30,17 @@ test("the plugin icon is the square Nuvio logo PNG and fits Caye's limits", () =
   const height = bytes.readUInt32BE(20)
   assert.equal(width, height, "icon is square")
   assert.equal(width, 512)
+})
+
+test("tracker tracks use the TMDB tag (IMDb entries pair via their imdbid entry ID)", () => {
+  // Caye allows one tracked tag per type per provider; IMDb-carrying entries
+  // include imdbid in `ids`, which Caye also matches against catalogs.
+  const tracker = manifest.providers.find((provider: { id: string }) => provider.id === "com.aorrex.nuviobridge:tracker")
+  assert.ok(tracker)
+  assert.deepEqual(
+    tracker.tracks.map((track: { type: string; tag: string }) => `${track.type}:${track.tag}`).sort(),
+    ["movie:tmdbid", "series:tmdbid"],
+  )
 })
 
 test("the profile connection field is optional free text, not a static choice list", () => {

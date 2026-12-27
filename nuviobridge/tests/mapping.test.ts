@@ -4,6 +4,7 @@ import {
   buildEntries,
   buildRevision,
   parseEpisodeKey,
+  parseContentIdentity,
   parseTmdbContentId,
   parseYear,
 } from "../src/mapping.ts"
@@ -37,7 +38,7 @@ test("library-only rows become planning entries keyed by TMDB id", () => {
     progress: [],
   })
 
-  assert.deepEqual(stats, { movies: 1, series: 1, skippedNonTmdb: 0, skippedInvalid: 0 })
+  assert.deepEqual(stats, { movies: 1, series: 1, skippedNonTmdb: 0, skippedInvalid: 0, skippedExamples: [] })
   assert.equal(entries.length, 2)
 
   const movie = entries.find((entry) => entry.ref.type === "movie")
@@ -197,7 +198,7 @@ test("same TMDB number as movie and series stays two entries, movies sorted firs
 test("non-TMDB rows are skipped, invalid rows are counted, and no entry is emitted for them", () => {
   const { entries, stats } = buildEntries({
     library: [
-      movieLibrary({ content_id: "imdb:tt0137523" }),
+      movieLibrary({ content_id: "trakt:999" }),
       movieLibrary({ content_id: "kitsu:123" }),
       movieLibrary({ content_id: "tmdb:abc" }),
       movieLibrary({ content_id: "tmdb:0" }),
@@ -221,16 +222,16 @@ test("revision is stable for identical data and changes with status, progress or
   assert.equal(base.revision, again.revision)
 
   assert.notEqual(
-    buildRevision("series", "1396", "planning", 0, 0),
-    buildRevision("series", "1396", "in-progress", 1, 0),
+    buildRevision("series", { tag: "tmdbid", id: "1396" }, "planning", 0, 0),
+    buildRevision("series", { tag: "tmdbid", id: "1396" }, "in-progress", 1, 0),
   )
   assert.notEqual(
-    buildRevision("movie", "550", "in-progress", 0, 5),
-    buildRevision("movie", "550", "completed", 0, 5),
+    buildRevision("movie", { tag: "tmdbid", id: "550" }, "in-progress", 0, 5),
+    buildRevision("movie", { tag: "tmdbid", id: "550" }, "completed", 0, 5),
   )
   assert.notEqual(
-    buildRevision("series", "1396", "in-progress", 1, 100),
-    buildRevision("series", "1396", "in-progress", 1, 200),
+    buildRevision("series", { tag: "tmdbid", id: "1396" }, "in-progress", 1, 100),
+    buildRevision("series", { tag: "tmdbid", id: "1396" }, "in-progress", 1, 200),
   )
 
   const earlier = buildEntries({
@@ -278,6 +279,14 @@ test("optional metadata is sanitized", () => {
 })
 
 test("parsers handle edge cases", () => {
+  assert.deepEqual(parseContentIdentity("tmdb:550"), { tag: "tmdbid", id: "550" })
+  assert.deepEqual(parseContentIdentity("tt0137523"), { tag: "imdbid", id: "tt0137523" })
+  assert.deepEqual(parseContentIdentity("imdb:tt0137523"), { tag: "imdbid", id: "tt0137523" })
+  assert.deepEqual(parseContentIdentity("tt0137523:1:2"), { tag: "imdbid", id: "tt0137523" })
+  assert.equal(parseContentIdentity("trakt:999"), null)
+  assert.equal(parseContentIdentity("simkl:123"), null)
+  assert.equal(parseContentIdentity("kitsu:123"), null)
+  assert.equal(parseContentIdentity("tt123"), null)
   assert.equal(parseTmdbContentId("tmdb:550"), "550")
   assert.equal(parseTmdbContentId("TMDB:00550"), "550")
   assert.equal(parseTmdbContentId("tmdb:9999999999999"), null)
@@ -295,4 +304,63 @@ test("parsers handle edge cases", () => {
   assert.equal(parseEpisodeKey(1, 0), null)
   assert.equal(parseEpisodeKey(1.5, 2), null)
   assert.equal(parseEpisodeKey("", 2), null)
+})
+
+test("IMDb tt ids import as imdbid entries keyed separately from TMDB ids", () => {
+  const { entries, stats } = buildEntries({
+    library: [
+      movieLibrary({ content_id: "tt0137523", name: "Fight Club" }),
+      seriesLibrary({ content_id: "imdb:tt0903747", name: "Breaking Bad" }),
+      movieLibrary({ content_id: "tmdb:550", name: "Fight Club (TMDB)" }),
+    ],
+    progress: [
+      { content_id: "tt0137523:1:1", content_type: "movie", position: 950, duration: 1000, last_watched: 100 },
+      { content_id: "tt0903747", content_type: "series", season: 1, episode: 1, position: 50, duration: 100, last_watched: 100 },
+      { content_id: "tt0903747", content_type: "series", season: 1, episode: 2, position: 50, duration: 100, last_watched: 100 },
+    ],
+  })
+  assert.equal(stats.movies, 2)
+  assert.equal(stats.series, 1)
+  assert.equal(stats.skippedNonTmdb, 0)
+
+  const imdbMovie = entries.find((entry) => entry.ref.nativeId === "tt0137523")
+  assert.ok(imdbMovie)
+  assert.deepEqual(imdbMovie.ids, { imdbid: "tt0137523" })
+  assert.equal(imdbMovie.status, "completed")
+  assert.equal(imdbMovie.url, "https://www.imdb.com/title/tt0137523")
+
+  const imdbSeries = entries.find((entry) => entry.ref.nativeId === "tt0903747")
+  assert.ok(imdbSeries)
+  assert.deepEqual(imdbSeries.ids, { imdbid: "tt0903747" })
+  assert.equal(imdbSeries.status, "in-progress")
+  assert.equal(imdbSeries.progress, 2)
+
+  const tmdbMovie = entries.find((entry) => entry.ref.nativeId === "550")
+  assert.ok(tmdbMovie)
+  assert.deepEqual(tmdbMovie.ids, { tmdbid: "550" })
+  assert.equal(tmdbMovie.status, "planning", "IMDb and TMDB twins stay separate entries")
+})
+
+test("skipped rows sample their content ids for the sync log", () => {
+  const { stats } = buildEntries({
+    library: [
+      movieLibrary({ content_id: "trakt:999" }),
+      movieLibrary({ content_id: "trakt:999" }),
+      movieLibrary({ content_id: "simkl:123" }),
+      movieLibrary({ content_id: "kitsu:456" }),
+      movieLibrary({ content_id: "anidb:789" }),
+    ],
+    progress: [],
+  })
+  assert.equal(stats.skippedNonTmdb, 5)
+  assert.deepEqual(stats.skippedExamples, ["trakt:999", "simkl:123", "kitsu:456"])
+})
+
+test("camelCase row fields from some Nuvio clients are accepted", () => {
+  const { entries } = buildEntries({
+    library: [{ contentId: "tt0137523", contentType: "movie", title: "Fight Club" }],
+    progress: [],
+  })
+  assert.equal(entries.length, 1)
+  assert.equal(entries[0]?.title, "Fight Club")
 })

@@ -43,7 +43,7 @@ export function context(
 ): Context {
   return {
     pluginId: "com.aorrex.nuviobridge",
-    version: "0.1.1",
+    version: "0.1.2",
     actorId: "actor-1",
     connectionId: "connection-1",
     invocationId: "invocation-1",

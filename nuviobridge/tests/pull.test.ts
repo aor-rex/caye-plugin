@@ -88,7 +88,10 @@ test("first sync signs in, caches the session, pulls the selected profile and ma
   const seriesEntry = result.entries.find((entry) => entry.ref.nativeId === "1396")
   assert.equal(seriesEntry?.status, "in-progress")
   assert.equal(seriesEntry?.progress, 2)
-  assert.equal(result.entries.length, 2, "non-TMDB rows are skipped")
+  assert.equal(result.entries.length, 3, "TMDB and IMDb rows both import")
+  const imdbEntry = result.entries.find((entry) => entry.ref.nativeId === "tt0000999")
+  assert.deepEqual(imdbEntry?.ids, { imdbid: "tt0000999" })
+  assert.equal(imdbEntry?.status, "planning")
 
   // Auth request shape.
   assert.equal(fake.signIns, 1)
@@ -147,8 +150,8 @@ test("first sync signs in, caches the session, pulls the selected profile and ma
   const logText = mock.logs.join("\n")
   assert.equal(mock.logs.length, 1)
   assert.match(logText, /profile "Main" \(#1\)/)
-  assert.match(logText, /1 movie and 1 series/)
-  assert.match(logText, /1 row without a usable TMDB ID skipped/)
+  assert.match(logText, /2 movies and 1 series/)
+  assert.doesNotMatch(logText, /without a usable TMDB\/IMDb ID skipped/)
   assert.ok(mock.logs.every((line) => Buffer.byteLength(line, "utf8") <= 1024))
   const serialized = JSON.stringify(result)
   for (const secret of [EMAIL, PASSWORD, "access-1", "refresh-1"]) {
@@ -400,7 +403,7 @@ test("probe still surfaces authentication and profile failures", async () => {
 test("the local workbench contract call returns an empty snapshot without auth or network", async () => {
   const workbenchContext = {
     pluginId: "com.aorrex.nuviobridge",
-    version: "0.1.1",
+    version: "0.1.2",
     actorId: "workbench-actor",
     invocationId: "workbench-tracker.pull",
     abilities: [],
