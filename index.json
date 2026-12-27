@@ -4,12 +4,12 @@
     {
       "pluginId": "com.aorrex.nuviobridge",
       "name": "Nuvio Bridge",
-      "version": "0.1.2",
-      "url": "https://github.com/aor-rex/caye-plugin/releases/download/nuviobridge-v0.1.2/nuviobridge-0.1.2.caye.zip",
-      "digest": "699c54443787924f578855b31b8e10f6b75e8298e9bc31d10e0ec1007099756f",
+      "version": "0.1.3",
+      "url": "https://github.com/aor-rex/caye-plugin/releases/download/nuviobridge-v0.1.3/nuviobridge-0.1.3.caye.zip",
+      "digest": "3938c460849ed1d8d453e13809662391e5f7ffb1eb9ae626182e47b0f6867d8d",
       "publisher": "aor-rex",
       "sdk": "^1.0.0",
-      "notes": "Fixes imports for Nuvio libraries saved with IMDb IDs (tt…), which were previously skipped. Adds a diagnostic sample of unrecognized IDs to the sync log, tightens request timeouts, and keeps the real-profile picker from v0.1.1.",
+      "notes": "Now honours Nuvio's own library status (watching, plan to watch, on hold, completed, dropped), reports completion dates, and treats fully-watched series markers as completed. Keeps the profile picker and IMDb/TMDB import from v0.1.2.",
       "description": "Imports your Nuvio Cloud library and watch progress into Caye. One-way only: Nuvio to Caye.",
       "tags": [
         "movies",
