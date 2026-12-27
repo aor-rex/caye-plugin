@@ -5,6 +5,7 @@ import {
   buildRevision,
   parseEpisodeKey,
   parseContentIdentity,
+  parseLibraryStatus,
   parseTmdbContentId,
   parseYear,
 } from "../src/mapping.ts"
@@ -171,13 +172,16 @@ test("watch history completes movies and contributes watched series episodes", (
   assert.equal(historyOnly?.title, "History Only")
 })
 
-test("history-only series without usable episode numbers is skipped", () => {
+test("a history-only series root marker completes the series even without a library row", () => {
   const { entries } = buildEntries({
     library: [],
     progress: [],
     history: [{ content_id: "tmdb:1396", content_type: "series", title: "No Episodes", watched_at: 5 }],
   })
-  assert.equal(entries.length, 0)
+  assert.equal(entries.length, 1)
+  assert.equal(entries[0]?.status, "completed")
+  assert.equal(entries[0]?.progress, 0)
+  assert.equal(entries[0]?.title, "No Episodes")
 })
 
 test("same TMDB number as movie and series stays two entries, movies sorted first", () => {
@@ -287,6 +291,13 @@ test("parsers handle edge cases", () => {
   assert.equal(parseContentIdentity("simkl:123"), null)
   assert.equal(parseContentIdentity("kitsu:123"), null)
   assert.equal(parseContentIdentity("tt123"), null)
+  assert.equal(parseLibraryStatus("watching"), "in-progress")
+  assert.equal(parseLibraryStatus("plantowatch"), "planning")
+  assert.equal(parseLibraryStatus("hold"), "paused")
+  assert.equal(parseLibraryStatus("COMPLETED"), "completed")
+  assert.equal(parseLibraryStatus("dropped"), "dropped")
+  assert.equal(parseLibraryStatus(""), undefined)
+  assert.equal(parseLibraryStatus(undefined), undefined)
   assert.equal(parseTmdbContentId("tmdb:550"), "550")
   assert.equal(parseTmdbContentId("TMDB:00550"), "550")
   assert.equal(parseTmdbContentId("tmdb:9999999999999"), null)
@@ -363,4 +374,82 @@ test("camelCase row fields from some Nuvio clients are accepted", () => {
   })
   assert.equal(entries.length, 1)
   assert.equal(entries[0]?.title, "Fight Club")
+})
+
+test("explicit Nuvio library statuses map to Caye statuses", () => {
+  const cases: Array<[string, string]> = [
+    ["watching", "in-progress"],
+    ["plantowatch", "planning"],
+    ["hold", "paused"],
+    ["completed", "completed"],
+    ["dropped", "dropped"],
+  ]
+  for (const [wire, expected] of cases) {
+    const { entries } = buildEntries({
+      library: [movieLibrary({ status: wire, status_updated_at: 5000 })],
+      progress: [],
+    })
+    assert.equal(entries.length, 1, wire)
+    assert.equal(entries[0]?.status, expected, wire)
+  }
+})
+
+test("an explicit completed status carries its completion date", () => {
+  const { entries } = buildEntries({
+    library: [movieLibrary({ status: "completed", status_updated_at: 1700000000000 })],
+    progress: [],
+  })
+  assert.equal(entries[0]?.status, "completed")
+  assert.equal(entries[0]?.completed, new Date(1700000000000).toISOString())
+})
+
+test("newer watch activity overrides a stale library status", () => {
+  // Dropped long ago, but finished (95%) after that: completion wins.
+  const finished = buildEntries({
+    library: [movieLibrary({ status: "dropped", status_updated_at: 100 })],
+    progress: [{ content_id: "tmdb:550", content_type: "movie", position: 950, duration: 1000, last_watched: 200 }],
+  })
+  assert.equal(finished.entries[0]?.status, "completed")
+  assert.equal(finished.entries[0]?.completed, new Date(200).toISOString())
+
+  // Planned, then started watching after the status timestamp.
+  const started = buildEntries({
+    library: [seriesLibrary({ status: "plantowatch", status_updated_at: 100 })],
+    progress: [{ content_id: "tmdb:1396", content_type: "series", season: 1, episode: 1, position: 50, duration: 100, last_watched: 300 }],
+  })
+  assert.equal(started.entries[0]?.status, "in-progress")
+  assert.equal(started.entries[0]?.progress, 1)
+})
+
+test("a status newer than all watch activity is kept", () => {
+  const { entries } = buildEntries({
+    library: [movieLibrary({ status: "hold", status_updated_at: 900 })],
+    progress: [{ content_id: "tmdb:550", content_type: "movie", position: 950, duration: 1000, last_watched: 200 }],
+  })
+  assert.equal(entries[0]?.status, "paused")
+  assert.equal(entries[0]?.completed, undefined)
+})
+
+test("a root watch-history marker completes a series", () => {
+  const { entries } = buildEntries({
+    library: [seriesLibrary()],
+    progress: [],
+    history: [
+      { content_id: "tmdb:1396", content_type: "series", season: null, episode: null, watched_at: 777 },
+      { content_id: "tmdb:1396", content_type: "series", season: 1, episode: 1, watched_at: 100 },
+    ],
+  })
+  assert.equal(entries.length, 1)
+  assert.equal(entries[0]?.status, "completed")
+  assert.equal(entries[0]?.progress, 1)
+  assert.equal(entries[0]?.completed, new Date(777).toISOString())
+})
+
+test("rows without a library status keep the inferred behaviour", () => {
+  const { entries } = buildEntries({
+    library: [movieLibrary({ status: "nonsense", status_updated_at: 5000 })],
+    progress: [],
+  })
+  assert.equal(entries[0]?.status, "planning")
+  assert.equal(entries[0]?.completed, undefined)
 })

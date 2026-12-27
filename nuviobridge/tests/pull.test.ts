@@ -79,7 +79,7 @@ test("first sync signs in, caches the session, pulls the selected profile and ma
   ]
 
   const result: TrackerPullResult = await pull(context(), {})
-  assert.deepEqual(result.fields, ["status", "progress"])
+  assert.deepEqual(result.fields, ["status", "progress", "completed"])
   assert.ok(!("cursor" in result), "full snapshots do not use a cursor")
 
   const movieEntry = result.entries.find((entry) => entry.ref.nativeId === "550")
@@ -218,7 +218,7 @@ test("a 401 on a cached token refreshes once and retries the RPC", async () => {
   const profilesBefore = fake.callsTo("sync_pull_profiles").length
 
   const result = await pull(context(), {})
-  assert.equal(result.fields.length, 2)
+  assert.equal(result.fields.length, 3)
   assert.equal(fake.signIns, 1)
   assert.equal(fake.refreshes, 1, "used the refresh token instead of the password")
 
@@ -384,7 +384,7 @@ test("the selected profile index is used for every RPC and only its rows are imp
 
 test("probe input null authenticates and validates the profile without reading data", async () => {
   const result = await pull(context({ profile: "2" }), null)
-  assert.deepEqual(result, { entries: [], fields: ["status", "progress"] })
+  assert.deepEqual(result, { entries: [], fields: ["status", "progress", "completed"] })
   assert.equal(fake.signIns, 1)
   assert.deepEqual(fake.rpcCalls.map((call) => call.name), ["sync_pull_profiles"])
   assert.equal(mock.logs.length, 0)
@@ -403,7 +403,7 @@ test("probe still surfaces authentication and profile failures", async () => {
 test("the local workbench contract call returns an empty snapshot without auth or network", async () => {
   const workbenchContext = {
     pluginId: "com.aorrex.nuviobridge",
-    version: "0.1.2",
+    version: "0.1.3",
     actorId: "workbench-actor",
     invocationId: "workbench-tracker.pull",
     abilities: [],
@@ -411,7 +411,7 @@ test("the local workbench contract call returns an empty snapshot without auth o
     config: {},
   }
   const result = await pull(workbenchContext, {})
-  assert.deepEqual(result, { entries: [], fields: ["status", "progress"] })
+  assert.deepEqual(result, { entries: [], fields: ["status", "progress", "completed"] })
   assert.equal(mock.requests.length, 0)
   assert.equal(mock.recordGets.length, 0)
   assert.equal(mock.logs.length, 0)

@@ -42,6 +42,12 @@ interface MergedItem {
   poster?: string
   year?: number
   lastWatched: number
+  /** Explicit Nuvio library status (row.status), mapped to Caye's vocabulary. */
+  libraryStatus?: TrackerStatus
+  /** Epoch ms when the library status was last changed on Nuvio (status_updated_at). */
+  statusUpdatedAt: number
+  /** A root watch-history marker (no season/episode) means the series was fully watched. */
+  fullyWatched: boolean
   /** Any movie progress row carried a playback position above zero. */
   movieStarted: boolean
   /** A movie progress row reached Nuvio's 90% completion threshold. */
@@ -142,6 +148,35 @@ export function parseContentKind(value: unknown): ContentKind | null {
   return null
 }
 
+/**
+ * Nuvio library statuses on the wire (see Nuvio's own clients):
+ * watching / plantowatch / hold / completed / dropped.
+ */
+export function parseLibraryStatus(value: unknown): TrackerStatus | undefined {
+  if (typeof value !== "string") return undefined
+  switch (value.trim().toLowerCase()) {
+    case "watching":
+    case "in-progress":
+      return "in-progress"
+    case "plantowatch":
+    case "planning":
+      return "planning"
+    case "hold":
+    case "paused":
+      return "paused"
+    case "completed":
+      return "completed"
+    case "dropped":
+      return "dropped"
+    default:
+      return undefined
+  }
+}
+
+function statusUpdatedAtOf(row: Record<string, unknown>): number {
+  return finiteNumber(row.status_updated_at ?? row.statusUpdatedAt) ?? 0
+}
+
 /** Extracts the first release year from Nuvio's release_info ("1999", "2008–2013", ...). */
 export function parseYear(value: unknown): number | undefined {
   if (typeof value !== "string") return undefined
@@ -184,8 +219,10 @@ export function buildRevision(kind: ContentKind, identity: ContentIdentity, stat
  * - A movie is "completed" when Nuvio's watch progress reached 90% or watch history
  *   lists it; partial progress makes it "in-progress".
  * - A series is "in-progress" once at least one of its episodes was watched, otherwise
- *   "planning" when it is in the library. Series are never inferred complete because
- *   Nuvio exposes no episode totals through these endpoints.
+ *   "planning" when it is in the library. A root watch-history marker (no season/episode)
+ *   means Nuvio considers the series fully watched, so it completes.
+ * - An explicit Nuvio library status (watching/plantowatch/hold/completed/dropped)
+ *   wins unless watch activity is newer than the status timestamp.
  * - Series progress is the count of distinct watched episodes (season + episode).
  */
 export function buildEntries(input: MappingInput): MappingResult {
@@ -208,6 +245,8 @@ export function buildEntries(input: MappingInput): MappingResult {
         identity,
         inLibrary: false,
         lastWatched: 0,
+        statusUpdatedAt: 0,
+        fullyWatched: false,
         movieStarted: false,
         movieFinished: false,
         historyFinished: false,
@@ -246,6 +285,11 @@ export function buildEntries(input: MappingInput): MappingResult {
     if (!resolved) continue
     const { item, row } = resolved
     item.inLibrary = true
+    const libraryStatus = parseLibraryStatus(row.status)
+    if (libraryStatus) {
+      item.libraryStatus = libraryStatus
+      item.statusUpdatedAt = statusUpdatedAtOf(row)
+    }
     const title = cleanText(row.name ?? row.title, 300)
     if (title) item.title = title
     const poster = httpsUrl(row.poster)
@@ -297,6 +341,13 @@ export function buildEntries(input: MappingInput): MappingResult {
       continue
     }
 
+    if (row.season === null || row.season === undefined) {
+      // No season/episode at all: Nuvio's fully-watched root marker for a series.
+      if ((row.episode === null || row.episode === undefined) && item.kind === "series") {
+        item.fullyWatched = true
+      }
+      continue
+    }
     const episodeKey = parseEpisodeKey(row.season, row.episode)
     if (episodeKey) {
       const previous = item.episodes.get(episodeKey) ?? 0
@@ -322,20 +373,30 @@ export function buildEntries(input: MappingInput): MappingResult {
 }
 
 function toEntry(item: MergedItem): TrackerEntry | null {
-  let status: TrackerStatus
+  let inferred: TrackerStatus | null = null
   let progress = 0
 
   if (item.kind === "movie") {
-    if (item.movieFinished || item.historyFinished) status = "completed"
-    else if (item.movieStarted) status = "in-progress"
-    else if (item.inLibrary) status = "planning"
-    else return null
+    if (item.movieFinished || item.historyFinished) inferred = "completed"
+    else if (item.movieStarted) inferred = "in-progress"
+    else if (item.inLibrary) inferred = "planning"
   } else {
     progress = item.episodes.size
-    if (progress > 0) status = "in-progress"
-    else if (item.inLibrary) status = "planning"
-    else return null
+    if (item.fullyWatched) inferred = "completed"
+    else if (progress > 0) inferred = "in-progress"
+    else if (item.inLibrary) inferred = "planning"
+    else if (item.libraryStatus) inferred = item.libraryStatus
   }
+  if (!inferred && !item.libraryStatus) return null
+
+  // Nuvio's own clients let newer watch activity override a stale library
+  // status: activity after status_updated_at wins over the explicit status.
+  const activityNewerThanStatus =
+    item.libraryStatus !== undefined && item.lastWatched > item.statusUpdatedAt
+  const status: TrackerStatus =
+    item.libraryStatus !== undefined && !activityNewerThanStatus
+      ? item.libraryStatus
+      : (inferred ?? item.libraryStatus!)
 
   const entry: TrackerEntry = {
     ref: { providerId: TRACKER_PROVIDER_ID, type: item.kind, nativeId: item.identity.id },
@@ -343,6 +404,14 @@ function toEntry(item: MergedItem): TrackerEntry | null {
     status,
     ids: { [item.identity.tag]: item.identity.id },
     url: entryUrl(item.kind, item.identity),
+  }
+
+  if (status === "completed") {
+    const completedAt = Math.max(
+      item.libraryStatus === "completed" ? item.statusUpdatedAt : 0,
+      item.movieFinished || item.historyFinished || item.fullyWatched ? item.lastWatched : 0,
+    )
+    if (completedAt > 0) entry.completed = new Date(completedAt).toISOString()
   }
 
   if (item.kind === "series") entry.progress = progress

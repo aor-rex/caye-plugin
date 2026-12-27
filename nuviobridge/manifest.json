@@ -8,7 +8,7 @@
     "shows"
   ],
   "publisher": "aor-rex",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "license": "MIT",
   "sdk": "^1.0.0",
   "backend": "backend.js",
@@ -97,7 +97,7 @@
       "hint": "Also read Nuvio's watch history to mark watched movies as completed and count watched episodes."
     }
   ],
-  "releaseNotes": "Fixes imports for Nuvio libraries saved with IMDb IDs (tt\u2026), which were previously skipped. Adds a diagnostic sample of unrecognized IDs to the sync log, tightens request timeouts, and keeps the real-profile picker from v0.1.1.",
+  "releaseNotes": "Now honours Nuvio's own library status (watching, plan to watch, on hold, completed, dropped), reports completion dates, and treats fully-watched series markers as completed. Keeps the profile picker and IMDb/TMDB import from v0.1.2.",
   "actions": [
     {
       "id": "com.aorrex.nuviobridge:profiles",

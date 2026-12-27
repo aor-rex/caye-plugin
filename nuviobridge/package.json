@@ -1,6 +1,6 @@
 {
   "name": "nuviobridge",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "Caye tracker plugin that imports a Nuvio Cloud library and watch progress into Caye (one-way).",
   "license": "MIT",

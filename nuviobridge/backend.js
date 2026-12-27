@@ -1,4 +1,4 @@
-/*! Nuvio Bridge v0.1.2 — MIT License */
+/*! Nuvio Bridge v0.1.3 — MIT License */
 "use strict";
 (() => {
   // src/errors.ts
@@ -96,7 +96,7 @@ ${password}`,
   var TOOLS_PROVIDER_ID = `${PLUGIN_ID}:tools`;
   var LIST_PROFILES_ACTION_ID = `${PLUGIN_ID}:profiles`;
   var SELECT_PROFILE_ACTION_ID = `${PLUGIN_ID}:select-profile`;
-  var TRACKER_FIELDS = ["status", "progress"];
+  var TRACKER_FIELDS = ["status", "progress", "completed"];
   var MOVIE_COMPLETE_RATIO = 0.9;
   var PUSH_UNSUPPORTED_REASON = "Nuvio Bridge is one-way (Nuvio to Caye) and never writes to Nuvio.";
 
@@ -166,6 +166,29 @@ ${password}`,
     if (kind === "series") return "series";
     return null;
   }
+  function parseLibraryStatus(value) {
+    if (typeof value !== "string") return void 0;
+    switch (value.trim().toLowerCase()) {
+      case "watching":
+      case "in-progress":
+        return "in-progress";
+      case "plantowatch":
+      case "planning":
+        return "planning";
+      case "hold":
+      case "paused":
+        return "paused";
+      case "completed":
+        return "completed";
+      case "dropped":
+        return "dropped";
+      default:
+        return void 0;
+    }
+  }
+  function statusUpdatedAtOf(row) {
+    return finiteNumber(row.status_updated_at ?? row.statusUpdatedAt) ?? 0;
+  }
   function parseYear(value) {
     if (typeof value !== "string") return void 0;
     const match = /\b(1[89]\d{2}|2[01]\d{2})\b/.exec(value);
@@ -206,6 +229,8 @@ ${password}`,
           identity,
           inLibrary: false,
           lastWatched: 0,
+          statusUpdatedAt: 0,
+          fullyWatched: false,
           movieStarted: false,
           movieFinished: false,
           historyFinished: false,
@@ -241,6 +266,11 @@ ${password}`,
       if (!resolved) continue;
       const { item, row } = resolved;
       item.inLibrary = true;
+      const libraryStatus = parseLibraryStatus(row.status);
+      if (libraryStatus) {
+        item.libraryStatus = libraryStatus;
+        item.statusUpdatedAt = statusUpdatedAtOf(row);
+      }
       const title = cleanText(row.name ?? row.title, 300);
       if (title) item.title = title;
       const poster = httpsUrl(row.poster);
@@ -285,6 +315,12 @@ ${password}`,
         item.historyFinished = true;
         continue;
       }
+      if (row.season === null || row.season === void 0) {
+        if ((row.episode === null || row.episode === void 0) && item.kind === "series") {
+          item.fullyWatched = true;
+        }
+        continue;
+      }
       const episodeKey = parseEpisodeKey(row.season, row.episode);
       if (episodeKey) {
         const previous = item.episodes.get(episodeKey) ?? 0;
@@ -306,19 +342,22 @@ ${password}`,
     return { entries, stats };
   }
   function toEntry(item) {
-    let status;
+    let inferred = null;
     let progress = 0;
     if (item.kind === "movie") {
-      if (item.movieFinished || item.historyFinished) status = "completed";
-      else if (item.movieStarted) status = "in-progress";
-      else if (item.inLibrary) status = "planning";
-      else return null;
+      if (item.movieFinished || item.historyFinished) inferred = "completed";
+      else if (item.movieStarted) inferred = "in-progress";
+      else if (item.inLibrary) inferred = "planning";
     } else {
       progress = item.episodes.size;
-      if (progress > 0) status = "in-progress";
-      else if (item.inLibrary) status = "planning";
-      else return null;
+      if (item.fullyWatched) inferred = "completed";
+      else if (progress > 0) inferred = "in-progress";
+      else if (item.inLibrary) inferred = "planning";
+      else if (item.libraryStatus) inferred = item.libraryStatus;
     }
+    if (!inferred && !item.libraryStatus) return null;
+    const activityNewerThanStatus = item.libraryStatus !== void 0 && item.lastWatched > item.statusUpdatedAt;
+    const status = item.libraryStatus !== void 0 && !activityNewerThanStatus ? item.libraryStatus : inferred ?? item.libraryStatus;
     const entry = {
       ref: { providerId: TRACKER_PROVIDER_ID, type: item.kind, nativeId: item.identity.id },
       revision: buildRevision(item.kind, item.identity, status, progress, item.lastWatched),
@@ -326,6 +365,13 @@ ${password}`,
       ids: { [item.identity.tag]: item.identity.id },
       url: entryUrl(item.kind, item.identity)
     };
+    if (status === "completed") {
+      const completedAt = Math.max(
+        item.libraryStatus === "completed" ? item.statusUpdatedAt : 0,
+        item.movieFinished || item.historyFinished || item.fullyWatched ? item.lastWatched : 0
+      );
+      if (completedAt > 0) entry.completed = new Date(completedAt).toISOString();
+    }
     if (item.kind === "series") entry.progress = progress;
     if (item.title) entry.title = item.title;
     if (item.poster) entry.imageUrl = item.poster;
