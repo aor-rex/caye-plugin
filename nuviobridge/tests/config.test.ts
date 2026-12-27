@@ -1,27 +1,38 @@
 import { test, beforeEach } from "node:test"
 import assert from "node:assert/strict"
 import { mock, setupConnection, config, context, expectProviderError } from "./harness.ts"
-import { readConfig, parseProfileIndex, parseBoolean, sessionRecordKey } from "../src/config.ts"
+import { readConfig, parseProfilePreference, parseBoolean, sessionRecordKey } from "../src/config.ts"
 import { FakeNuvio } from "./fake-nuvio.ts"
 
 beforeEach(() => {
   setupConnection(new FakeNuvio())
 })
 
-test("reads email, resolved secret, profile index and watch history toggle", async () => {
+test("reads email, resolved secret, profile preference and watch history toggle", async () => {
   const parsed = await readConfig(context({ email: "  Viewer@Example.com ", profile: "3", watchHistory: "true" }))
   assert.deepEqual(parsed, {
     email: "Viewer@Example.com",
     password: "hunter2-password",
-    profileIndex: 3,
+    profilePreference: { kind: "index", index: 3 },
     includeHistory: true,
   })
 })
 
-test("defaults watch history to off and profile to 1", async () => {
+test("defaults watch history to off and the profile to the account's first profile", async () => {
   const parsed = await readConfig(context({ profile: undefined, watchHistory: undefined }))
-  assert.equal(parsed.profileIndex, 1)
+  assert.deepEqual(parsed.profilePreference, { kind: "auto" })
   assert.equal(parsed.includeHistory, false)
+
+  const blank = await readConfig(context({ profile: "   " }))
+  assert.deepEqual(blank.profilePreference, { kind: "auto" })
+})
+
+test("the profile field accepts a name or a number from 1 to 6", async () => {
+  const byName = await readConfig(context({ profile: "  Kids  " }))
+  assert.deepEqual(byName.profilePreference, { kind: "name", name: "Kids" })
+
+  const byNumber = await readConfig(context({ profile: " 2 " }))
+  assert.deepEqual(byNumber.profilePreference, { kind: "index", index: 2 })
 })
 
 test("missing or invalid connection settings raise needs-auth", async () => {
@@ -34,8 +45,7 @@ test("missing or invalid connection settings raise needs-auth", async () => {
     { password: "" },
     { profile: "0" },
     { profile: "7" },
-    { profile: "abc" },
-    { profile: "1.5" },
+    { profile: "bad\nname" },
   ]) {
     const error = await expectProviderError(readConfig(context(overrides)))
     assert.equal(error.code, "needs-auth", `overrides: ${JSON.stringify(overrides)}`)
@@ -56,17 +66,26 @@ test("unresolvable or empty secret raises needs-auth without leaking the handle"
   assert.equal(empty.code, "needs-auth")
 })
 
-test("profile and boolean parsers are strict where it matters", () => {
-  assert.equal(parseProfileIndex(undefined), 1)
-  assert.equal(parseProfileIndex(""), 1)
-  assert.equal(parseProfileIndex(" 6 "), 6)
-  assert.equal(parseProfileIndex(4), 4)
-  assert.equal(parseProfileIndex("1"), 1)
-  assert.equal(parseProfileIndex("0"), null)
-  assert.equal(parseProfileIndex("7"), null)
-  assert.equal(parseProfileIndex(7), null)
-  assert.equal(parseProfileIndex("03x"), null)
-  assert.equal(parseProfileIndex({}), null)
+test("profile preference parser handles blank, numbers, names and rejects bad values", () => {
+  assert.deepEqual(parseProfilePreference(undefined), { kind: "auto" })
+  assert.deepEqual(parseProfilePreference(null), { kind: "auto" })
+  assert.deepEqual(parseProfilePreference(""), { kind: "auto" })
+  assert.deepEqual(parseProfilePreference("   "), { kind: "auto" })
+  assert.deepEqual(parseProfilePreference(" 6 "), { kind: "index", index: 6 })
+  assert.deepEqual(parseProfilePreference(4), { kind: "index", index: 4 })
+  assert.deepEqual(parseProfilePreference("1"), { kind: "index", index: 1 })
+  assert.deepEqual(parseProfilePreference("Kids"), { kind: "name", name: "Kids" })
+  assert.deepEqual(parseProfilePreference("  Living Room  "), { kind: "name", name: "Living Room" })
+  assert.deepEqual(parseProfilePreference("1.5"), { kind: "name", name: "1.5" })
+  assert.equal(parseProfilePreference("0"), null)
+  assert.equal(parseProfilePreference("7"), null)
+  assert.equal(parseProfilePreference(0), null)
+  assert.equal(parseProfilePreference(7), null)
+  assert.equal(parseProfilePreference(2.5), null)
+  assert.equal(parseProfilePreference("bad\nname"), null)
+  assert.equal(parseProfilePreference("x".repeat(101)), null)
+  assert.equal(parseProfilePreference({}), null)
+  assert.equal(parseProfilePreference(true), null)
 
   assert.equal(parseBoolean("true", false), true)
   assert.equal(parseBoolean("TRUE", false), true)

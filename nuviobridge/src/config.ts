@@ -3,33 +3,47 @@ import { needsAuth } from "./errors.ts"
 
 declare const caye: API
 
+export type ProfilePreference =
+  | { kind: "auto" }
+  | { kind: "index"; index: number }
+  | { kind: "name"; name: string }
+
 export const MIN_PROFILE_INDEX = 1
 export const MAX_PROFILE_INDEX = 6
-export const DEFAULT_PROFILE_INDEX = 1
+const MAX_TYPED_PROFILE_NAME_LENGTH = 100
 
 export interface NuvioConfig {
   /** Nuvio account email (trimmed). */
   email: string
   /** Resolved Nuvio account password. Never log or persist this value. */
   password: string
-  /** Nuvio profile index, 1 through 6. */
-  profileIndex: number
+  /** Profile typed on the connection (number 1-6 or name); "auto" uses the first profile. */
+  profilePreference: ProfilePreference
   /** When true, also read Nuvio watch history (off by default). */
   includeHistory: boolean
 }
 
-/** Parses the connection's profile choice. Missing/empty falls back to profile 1; garbage is rejected. */
-export function parseProfileIndex(raw: unknown): number | null {
-  if (raw === undefined || raw === null) return DEFAULT_PROFILE_INDEX
+/**
+ * Parses the optional profile field. Blank means "first profile" (or the profile
+ * picked on the connection page); digits are a profile number; anything else is
+ * treated as a profile name and matched after Nuvio's real profile list is loaded.
+ */
+export function parseProfilePreference(raw: unknown): ProfilePreference | null {
+  if (raw === undefined || raw === null) return { kind: "auto" }
   if (typeof raw === "number") {
-    return Number.isInteger(raw) && raw >= MIN_PROFILE_INDEX && raw <= MAX_PROFILE_INDEX ? raw : null
+    return Number.isInteger(raw) && raw >= MIN_PROFILE_INDEX && raw <= MAX_PROFILE_INDEX
+      ? { kind: "index", index: raw }
+      : null
   }
   if (typeof raw !== "string") return null
   const trimmed = raw.trim()
-  if (!trimmed) return DEFAULT_PROFILE_INDEX
-  if (!/^\d+$/.test(trimmed)) return null
-  const value = Number(trimmed)
-  return Number.isInteger(value) && value >= MIN_PROFILE_INDEX && value <= MAX_PROFILE_INDEX ? value : null
+  if (!trimmed) return { kind: "auto" }
+  if (/^\d+$/.test(trimmed)) {
+    const value = Number(trimmed)
+    return value >= MIN_PROFILE_INDEX && value <= MAX_PROFILE_INDEX ? { kind: "index", index: value } : null
+  }
+  if (trimmed.length > MAX_TYPED_PROFILE_NAME_LENGTH || /[\u0000-\u001f\u007f]/.test(trimmed)) return null
+  return { kind: "name", name: trimmed }
 }
 
 /** Connection boolean fields arrive as "true"/"false" strings; accept native booleans too for tests. */
@@ -59,9 +73,9 @@ export async function readConfig(context: Context | null | undefined): Promise<N
     throw needsAuth("The Nuvio email saved on this connection does not look like an email address.")
   }
 
-  const profileIndex = parseProfileIndex(raw.profile)
-  if (profileIndex === null) {
-    throw needsAuth(`Choose a Nuvio profile from ${MIN_PROFILE_INDEX} to ${MAX_PROFILE_INDEX} on this connection.`)
+  const profilePreference = parseProfilePreference(raw.profile)
+  if (profilePreference === null) {
+    throw needsAuth("Enter a Nuvio profile name or number from 1 to 6 on this connection, or leave the profile field blank.")
   }
 
   const includeHistory = parseBoolean(raw.watchHistory, false)
@@ -77,7 +91,7 @@ export async function readConfig(context: Context | null | undefined): Promise<N
   }
   if (!password) throw needsAuth("Add your Nuvio password to this connection.")
 
-  return { email, password, profileIndex, includeHistory }
+  return { email, password, profilePreference, includeHistory }
 }
 
 /** Stable, non-reversible record key: the hash changes when the email or password changes. */

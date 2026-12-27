@@ -113,10 +113,12 @@ export interface HTTPOutput {
 export type Scope = "personal" | "server" | "connection"
 
 export type Value =
+  | { kind: "empty" }
   | { kind: "text"; text: string }
   | { kind: "object"; object: Record<string, unknown> }
   | { kind: "boolean"; boolean: boolean }
   | { kind: "number"; number: number }
+  | { kind: "list"; list: Value[] }
 
 export interface RecordItem {
   key: string
@@ -131,8 +133,23 @@ export interface TrackerProviderHandlers {
   push(context: Context, input: TrackerPushInput): Promise<TrackerPushResult>
 }
 
+export interface ActionInput {
+  actionId: string
+  targetIds: string[]
+  targets?: unknown[]
+  /** Connection selected for this run, when the caller supplied one. */
+  connectionId?: string
+  input: Value
+  checkpoint?: Value
+}
+
+export interface ActionHandlers {
+  run(context: Context, input: ActionInput): Promise<Value>
+}
+
 export interface ProviderRegistration {
   tracker?: TrackerProviderHandlers
+  action?: ActionHandlers
 }
 
 export interface API {

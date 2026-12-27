@@ -1,14 +1,14 @@
 {
   "id": "com.aorrex.nuviobridge",
   "name": "Nuvio Bridge",
-  "icon": "assets/icon.svg",
+  "icon": "assets/icon.png",
   "description": "Imports your Nuvio Cloud library and watch progress into Caye. One-way only: Nuvio to Caye.",
   "tags": [
     "movies",
     "shows"
   ],
   "publisher": "aor-rex",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
   "sdk": "^1.0.0",
   "backend": "backend.js",
@@ -50,6 +50,15 @@
           ]
         }
       ]
+    },
+    {
+      "id": "com.aorrex.nuviobridge:tools",
+      "name": "Nuvio Bridge tools",
+      "methods": [
+        "action.run"
+      ],
+      "kinds": [],
+      "connectionScopes": []
     }
   ],
   "kinds": [],
@@ -72,38 +81,11 @@
     },
     {
       "id": "profile",
-      "label": "Nuvio profile",
-      "kind": "choice",
-      "required": true,
-      "default": "1",
+      "label": "Nuvio profile (optional)",
+      "kind": "text",
+      "required": false,
       "scope": "personal",
-      "hint": "Which Nuvio profile to import. Create one Caye connection per Nuvio profile you want to sync.",
-      "options": [
-        {
-          "value": "1",
-          "label": "Profile 1"
-        },
-        {
-          "value": "2",
-          "label": "Profile 2"
-        },
-        {
-          "value": "3",
-          "label": "Profile 3"
-        },
-        {
-          "value": "4",
-          "label": "Profile 4"
-        },
-        {
-          "value": "5",
-          "label": "Profile 5"
-        },
-        {
-          "value": "6",
-          "label": "Profile 6"
-        }
-      ]
+      "hint": "Nuvio profile name or number, for example Kids or 2. Leave blank to use the first profile or the profile chosen on this connection's page."
     },
     {
       "id": "watchHistory",
@@ -115,5 +97,71 @@
       "hint": "Also read Nuvio's watch history to mark watched movies as completed and count watched episodes."
     }
   ],
-  "releaseNotes": "First release: one-way import of your Nuvio library, watch progress and optional watch history into Caye."
+  "releaseNotes": "Uses the Nuvio logo as the plugin icon and lets you pick the real Nuvio profile (profile name and number) on the connection page. The profile field is now optional and accepts a profile name or number; existing connections keep working.",
+  "actions": [
+    {
+      "id": "com.aorrex.nuviobridge:profiles",
+      "name": "List Nuvio profiles",
+      "providerId": "com.aorrex.nuviobridge:tools",
+      "target": "none",
+      "inputFields": [
+        {
+          "id": "connectionId",
+          "label": "Nuvio Bridge connection",
+          "kind": "text",
+          "scope": "personal",
+          "required": true,
+          "sortable": false,
+          "filterable": false
+        }
+      ],
+      "resultFields": [],
+      "durable": false,
+      "permissions": [
+        "records"
+      ]
+    },
+    {
+      "id": "com.aorrex.nuviobridge:select-profile",
+      "name": "Select Nuvio profile",
+      "providerId": "com.aorrex.nuviobridge:tools",
+      "target": "none",
+      "inputFields": [
+        {
+          "id": "connectionId",
+          "label": "Nuvio Bridge connection",
+          "kind": "text",
+          "scope": "personal",
+          "required": true,
+          "sortable": false,
+          "filterable": false
+        },
+        {
+          "id": "profileIndex",
+          "label": "Nuvio profile number",
+          "kind": "number",
+          "scope": "personal",
+          "required": true,
+          "sortable": false,
+          "filterable": false,
+          "minimum": 1,
+          "maximum": 6
+        }
+      ],
+      "resultFields": [],
+      "durable": false,
+      "permissions": [
+        "records"
+      ]
+    }
+  ],
+  "surfaces": [
+    {
+      "id": "com.aorrex.nuviobridge:profiles",
+      "name": "Nuvio profiles",
+      "placement": "connection_details",
+      "uiMode": "isolated",
+      "asset": "assets/profiles.html"
+    }
+  ]
 }

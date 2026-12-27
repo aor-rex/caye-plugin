@@ -8,7 +8,7 @@ A [Caye](https://usecaye.com/) personal tracker plugin that imports your Nuvio C
 
 ## What it imports
 
-- Your Nuvio library and watch progress for one Nuvio profile (1–6) per Caye connection.
+- Your Nuvio library and watch progress for one Nuvio profile per Caye connection. After the first connection test or sync, the connection page lists your real Nuvio profiles with their name and number (for example `#1 Main`, `#2 Kids`).
 - Optional watch history (off by default), used to mark movies as completed and count watched episodes.
 - Entries are matched by TMDB ID (`tmdbid`) for movies and series. Non-TMDB rows are skipped.
 
@@ -22,14 +22,15 @@ Caye's tracker protocol carries status and progress only, so ratings, total epis
 2. Review and approve the permissions:
    - `http:https://api.nuvio.tv` — talks only to the official Nuvio Cloud API
    - `secrets.read` — reads the Nuvio password stored on the connection
-   - `records` — caches the Nuvio refresh token in a connection-scoped record
+   - `records` — caches the Nuvio refresh token and the profile list / chosen profile in plugin records
 3. Open **Connections → Add connection → Nuvio** and enter:
    - Nuvio email and password
-   - Profile index **1–6**
+   - **Nuvio profile** (optional): a profile name such as `Kids` or a number from `1` to `6`; leave it blank to use the first profile or pick one on the connection page
    - **Include watch history** only if you want it read
-4. Set the sync direction to **Only get from the tracker** (Nuvio → Caye), then run a preview and import.
+4. Save and test the connection. The connection's details page then shows a **Nuvio profiles** card with the account's real profiles; click one to switch this connection to it.
+5. Set the sync direction to **Only get from the tracker** (Nuvio → Caye), then run a preview and import.
 
-Use one Caye connection per Nuvio profile you want to sync. Releases are currently unsigned, so Caye shows the standard unsigned-package warning.
+Use one Caye connection per Nuvio profile you want to sync. A profile picked on the connection page overrides the profile field on the connection. Releases are currently unsigned, so Caye shows the standard unsigned-package warning.
 
 ## Development
 
@@ -45,8 +46,11 @@ Source layout:
 
 - `src/nuvio.ts` — Nuvio Cloud auth, token cache/refresh and read-only RPC client
 - `src/config.ts` — connection field validation and secret resolution
+- `src/profiles.ts` — real Nuvio profile list parsing, profile resolution and cached profile/selection records
 - `src/mapping.ts` — Nuvio rows → Caye `TrackerEntry` mapping
 - `src/index.ts` — `tracker.pull` and one-way no-op `tracker.push` handlers
+- `src/actions.ts` — profile list and profile selection actions used by the connection page card
+- `assets/profiles.html` — isolated **Nuvio profiles** card shown on connection details pages
 - `tests/` — unit and integration tests against an in-memory Caye host and fake Nuvio HTTP server
 
 ### Releasing

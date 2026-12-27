@@ -26,13 +26,16 @@ export function providerFailure(code: string, message = "failure", extra: Record
 /** In-memory stand-in for the `caye` host global, with only the APIs this plugin uses. */
 export class MockCayeApi {
   requests: RecordedRequest[] = []
-  recordStore = new Map<string, { key: string; revision: string; value: unknown; label?: string; schemaVersion?: number }>()
+  recordStore = new Map<
+    string,
+    { key: string; revision: string; value: unknown; label?: string; schemaVersion?: number; scope?: string }
+  >()
   recordGets: string[] = []
   recordSets: string[] = []
   recordDeletes: string[] = []
   logs: string[] = []
   secrets: Record<string, string> = { "secret:pw": "hunter2-password" }
-  providers = new Map<string, { tracker: { pull: Function; push: Function } }>()
+  providers = new Map<string, { tracker?: { pull: Function; push: Function }; action?: { run: Function } }>()
   responder: HttpResponder = () => ({ status: 500, body: "" })
   failRecordReads = false
   failRecordWrites = false
@@ -80,7 +83,13 @@ export class MockCayeApi {
       if (!item) throw providerFailure("not_found", "record not found")
       return { ...item }
     },
-    set: async (input: { key: string; value: unknown; scope?: string; label?: string; schemaVersion?: number }): Promise<unknown> => {
+    set: async (input: {
+      key: string
+      value: unknown
+      scope?: string
+      label?: string
+      schemaVersion?: number
+    }): Promise<unknown> => {
       this.recordSets.push(input.key)
       if (this.failRecordWrites) throw providerFailure("capability_unsupported", "records unavailable")
       this.revisionCounter += 1
@@ -90,6 +99,7 @@ export class MockCayeApi {
         value: input.value,
         label: input.label,
         schemaVersion: input.schemaVersion,
+        scope: input.scope,
       }
       this.recordStore.set(input.key, stored)
       return { ...stored }
@@ -106,7 +116,10 @@ export class MockCayeApi {
     this.logs.push(message)
   }
 
-  register(providerId: string, provider: { tracker: { pull: Function; push: Function } }): void {
+  register(
+    providerId: string,
+    provider: { tracker?: { pull: Function; push: Function }; action?: { run: Function } },
+  ): void {
     this.providers.set(providerId, provider)
   }
 

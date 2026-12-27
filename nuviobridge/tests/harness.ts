@@ -11,12 +11,14 @@ const plugin = await import("../src/index.ts")
 
 export const pull = plugin.pull
 export const push = plugin.push
+export const runAction = plugin.runAction
 
 const { NuvioSession } = await import("../src/nuvio.ts")
 export { NuvioSession }
 
 // Imported directly so tests can construct one without the host registration side effects.
 export const REGISTERED_PROVIDER_ID = "com.aorrex.nuviobridge:tracker"
+export const TOOLS_PROVIDER_ID = "com.aorrex.nuviobridge:tools"
 
 /** Resets the mock host and wires it to a fresh FakeNuvio. */
 export function setupConnection(fake = new FakeNuvio()): { fake: FakeNuvio } {
@@ -41,7 +43,7 @@ export function context(
 ): Context {
   return {
     pluginId: "com.aorrex.nuviobridge",
-    version: "0.1.0",
+    version: "0.1.1",
     actorId: "actor-1",
     connectionId: "connection-1",
     invocationId: "invocation-1",

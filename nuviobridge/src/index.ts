@@ -8,10 +8,26 @@ import type {
   TrackerPushResult,
 } from "./caye.ts"
 import { readConfig } from "./config.ts"
-import { PUSH_UNSUPPORTED_REASON, TRACKER_FIELDS, TRACKER_PROVIDER_ID } from "./constants.ts"
-import { needsAuth, unavailable } from "./errors.ts"
+import {
+  PUSH_UNSUPPORTED_REASON,
+  TRACKER_FIELDS,
+  TRACKER_PROVIDER_ID,
+  TOOLS_PROVIDER_ID,
+} from "./constants.ts"
+import { unavailable } from "./errors.ts"
 import { buildEntries, type MappingStats } from "./mapping.ts"
 import { NuvioSession } from "./nuvio.ts"
+import {
+  normalizeConnectionId,
+  parseNuvioProfiles,
+  readProfileSelection,
+  resolveProfile,
+  writeProfileCache,
+  type NuvioProfile,
+} from "./profiles.ts"
+import { runAction } from "./actions.ts"
+
+export { runAction } from "./actions.ts"
 
 declare const caye: API
 
@@ -23,18 +39,6 @@ const HISTORY_MAX_PAGES = 200
 /** Do not start another page when less than this remains before context.deadline. */
 const PAGE_DEADLINE_MARGIN_MS = 2500
 const FALLBACK_DEADLINE_MS = 25_000
-
-/** Checks whether the chosen Nuvio profile index (1-6) exists in the account's profile list. */
-function profileExists(profiles: unknown, index: number): boolean {
-  if (!Array.isArray(profiles)) throw unavailable("Nuvio returned an unexpected profile list.")
-  return profiles.some((raw) => {
-    if (typeof raw !== "object" || raw === null) return false
-    const value = (raw as Record<string, unknown>).profile_index
-    const numeric =
-      typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : NaN
-    return Number.isInteger(numeric) && numeric === index
-  })
-}
 
 function rowsFrom(value: unknown, what: string): unknown[] {
   if (Array.isArray(value)) return value
@@ -97,10 +101,10 @@ async function fetchHistory(session: NuvioSession, profileIndex: number, deadlin
   throw unavailable("The Nuvio watch history has more pages than one sync can read.")
 }
 
-async function logSummary(profileIndex: number, stats: MappingStats): Promise<void> {
+async function logSummary(profile: NuvioProfile, stats: MappingStats): Promise<void> {
   const skipped = stats.skippedNonTmdb + stats.skippedInvalid
   const parts = [
-    `Nuvio Bridge: profile ${profileIndex} imported ${stats.movies} movie${stats.movies === 1 ? "" : "s"} and ${stats.series} series${stats.series === 1 ? "" : "s"}`,
+    `Nuvio Bridge: profile ${JSON.stringify(profile.name)} (#${profile.index}) imported ${stats.movies} movie${stats.movies === 1 ? "" : "s"} and ${stats.series} series${stats.series === 1 ? "" : "s"}`,
   ]
   if (skipped > 0) parts.push(`${skipped} row${skipped === 1 ? "" : "s"} without a usable TMDB ID skipped`)
   try {
@@ -139,12 +143,13 @@ export async function pull(context: Context, input: TrackerPullInput | null): Pr
   const config = await readConfig(context)
   const session = new NuvioSession(config)
 
-  const profiles = await session.rpc("sync_pull_profiles")
-  if (!profileExists(profiles, config.profileIndex)) {
-    throw needsAuth(
-      `Nuvio profile ${config.profileIndex} was not found on this account. Edit the connection and choose a profile that exists.`,
-    )
-  }
+  const profiles = parseNuvioProfiles(await session.rpc("sync_pull_profiles"))
+  const connectionId = normalizeConnectionId(context.connectionId)
+  const savedIndex = connectionId === null ? null : await readProfileSelection(connectionId)
+  const profile = resolveProfile(profiles, config.profilePreference, savedIndex)
+
+  // Cache the real profile list so the connection page can show names and numbers.
+  if (connectionId !== null) await writeProfileCache(connectionId, profiles, profile.index)
 
   if (input === null) {
     // Connection probe: sign-in, token handling and profile selection are valid.
@@ -152,12 +157,12 @@ export async function pull(context: Context, input: TrackerPullInput | null): Pr
   }
 
   const deadline = deadlineAt(context)
-  const library = await fetchLibrary(session, config.profileIndex, deadline)
-  const progress = await fetchProgress(session, config.profileIndex)
-  const history = config.includeHistory ? await fetchHistory(session, config.profileIndex, deadline) : []
+  const library = await fetchLibrary(session, profile.index, deadline)
+  const progress = await fetchProgress(session, profile.index)
+  const history = config.includeHistory ? await fetchHistory(session, profile.index, deadline) : []
 
   const { entries, stats } = buildEntries({ library, progress, history })
-  await logSummary(config.profileIndex, stats)
+  await logSummary(profile, stats)
 
   return { entries, fields: [...TRACKER_FIELDS] }
 }
@@ -182,5 +187,11 @@ caye.register(TRACKER_PROVIDER_ID, {
   tracker: {
     pull,
     push,
+  },
+})
+
+caye.register(TOOLS_PROVIDER_ID, {
+  action: {
+    run: runAction,
   },
 })

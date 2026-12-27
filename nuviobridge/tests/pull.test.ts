@@ -146,7 +146,7 @@ test("first sync signs in, caches the session, pulls the selected profile and ma
   // Logs and results carry counts only, never credentials or tokens.
   const logText = mock.logs.join("\n")
   assert.equal(mock.logs.length, 1)
-  assert.match(logText, /profile 1/)
+  assert.match(logText, /profile "Main" \(#1\)/)
   assert.match(logText, /1 movie and 1 series/)
   assert.match(logText, /1 row without a usable TMDB ID skipped/)
   assert.ok(mock.logs.every((line) => Buffer.byteLength(line, "utf8") <= 1024))
@@ -351,6 +351,8 @@ test("choosing a profile that does not exist raises needs-auth before any librar
   const error = await expectProviderError(pull(context({ profile: "4" }), {}))
   assert.equal(error.code, "needs-auth")
   assert.match(error.message, /profile 4/i)
+  assert.match(error.message, /#1 Main/)
+  assert.match(error.message, /#2 Kids/)
   assert.equal(fake.callsTo("sync_pull_library").length, 0)
   assert.equal(fake.callsTo("sync_pull_watch_progress").length, 0)
   assert.equal(mock.logs.length, 0)
@@ -398,7 +400,7 @@ test("probe still surfaces authentication and profile failures", async () => {
 test("the local workbench contract call returns an empty snapshot without auth or network", async () => {
   const workbenchContext = {
     pluginId: "com.aorrex.nuviobridge",
-    version: "0.1.0",
+    version: "0.1.1",
     actorId: "workbench-actor",
     invocationId: "workbench-tracker.pull",
     abilities: [],
@@ -550,7 +552,8 @@ test("a 401 on the library read after sign-in requires re-authentication", async
   assert.equal(error.code, "needs-auth")
   // Cached session was refreshed, retried, rejected again, then cleared.
   assert.equal(fake.refreshes, 1)
-  assert.equal(mock.recordStore.size, 0)
+  assert.equal(mock.recordStore.has(await tokenRecordKey()), false)
+  assert.ok(mock.recordDeletes.includes(await tokenRecordKey()))
 })
 
 test("token response parsers tolerate missing fields and garbage", () => {
@@ -597,4 +600,151 @@ test("retryAfterSeconds reads Retry-After and X-RateLimit-Reset", () => {
   const epochMs = now + 25_000
   const fromMs = retryAfterSeconds({ "x-ratelimit-reset": String(epochMs) }, now)
   assert.equal(fromMs, 25)
+})
+
+async function writeSelectionRecord(profileIndex: number, key = "nuvio.profile-choice.connection-1"): Promise<void> {
+  mock.recordStore.set(key, {
+    key,
+    revision: "manual",
+    value: { kind: "text", text: JSON.stringify({ profileIndex }) },
+  })
+}
+
+function readProfileCacheRecord(key = "nuvio.profiles.connection-1"): Record<string, unknown> | null {
+  const item = mock.recordStore.get(key)
+  if (!item) return null
+  const value = item.value as { kind?: string; text?: string }
+  if (value.kind !== "text" || typeof value.text !== "string") return null
+  return JSON.parse(value.text) as Record<string, unknown>
+}
+
+test("a typed profile name selects the matching real Nuvio profile", async () => {
+  fake.library = [movie(10, { profile_id: 1 }), movie(20, { profile_id: 2 })]
+  const result = await pull(context({ profile: "  kids  " }), {})
+  assert.deepEqual(result.entries.map((entry) => entry.ref.nativeId), ["20"])
+  for (const call of fake.rpcCalls) {
+    if (call.name === "sync_pull_profiles") continue
+    assert.equal(call.body.p_profile_id, 2, `${call.name} used the wrong profile`)
+  }
+  assert.equal(mock.logs.length, 1)
+  assert.match(mock.logs[0]!, /profile "Kids" \(#2\)/)
+})
+
+test("blank profile uses the account's first real profile even with gaps in numbering", async () => {
+  fake.profiles = [
+    { id: "p5", profile_index: 5, name: "Guest" },
+    { id: "p2", profile_index: 2, name: "Kids" },
+  ]
+  await pull(context({ profile: "" }), {})
+  for (const call of fake.rpcCalls) {
+    if (call.name === "sync_pull_profiles") continue
+    assert.equal(call.body.p_profile_id, 2, `${call.name} used the wrong profile`)
+  }
+  assert.match(mock.logs[0]!, /profile "Kids" \(#2\)/)
+
+  // Numbers are Nuvio's own profile_index, not the position in the list.
+  await pull(context({ profile: "5" }), {})
+  for (const call of fake.rpcCalls.slice(-2)) assert.equal(call.body.p_profile_id, 5)
+  assert.match(mock.logs[1]!, /profile "Guest" \(#5\)/)
+})
+
+test("an unknown or ambiguous profile name is rejected with the account's real profiles", async () => {
+  const unknown = await expectProviderError(pull(context({ profile: "Teens" }), {}))
+  assert.equal(unknown.code, "needs-auth")
+  assert.match(unknown.message, /"Teens"/)
+  assert.match(unknown.message, /#1 Main/)
+  assert.match(unknown.message, /#2 Kids/)
+  assert.equal(fake.callsTo("sync_pull_library").length, 0)
+  assert.equal(fake.callsTo("sync_pull_watch_progress").length, 0)
+  assert.equal(mock.logs.length, 0)
+
+  fake.profiles = [
+    { id: "p1", profile_index: 1, name: "Main" },
+    { id: "p2", profile_index: 2, name: "Kids" },
+    { id: "p3", profile_index: 3, name: "kids" },
+  ]
+  const ambiguous = await expectProviderError(pull(context({ profile: "Kids" }), {}))
+  assert.equal(ambiguous.code, "needs-auth")
+  assert.match(ambiguous.message, /More than one/)
+  assert.match(ambiguous.message, /#3 kids/)
+  assert.equal(fake.callsTo("sync_pull_library").length, 0)
+  assert.equal(mock.logs.length, 0)
+})
+
+test("a connection probe caches the real profile list in a personal record", async () => {
+  await pull(context(), null)
+  const cache = readProfileCacheRecord()
+  assert.deepEqual(cache?.profiles, [
+    { index: 1, name: "Main" },
+    { index: 2, name: "Kids" },
+  ])
+  assert.equal(cache?.activeIndex, 1)
+  assert.equal(cache?.v, 1)
+  assert.equal(mock.recordStore.get("nuvio.profiles.connection-1")?.scope, "personal")
+  assert.equal(mock.logs.length, 0, "probes do not log an import summary")
+})
+
+test("a profile chosen on the connection page wins over the typed profile field", async () => {
+  fake.library = [movie(10, { profile_id: 1 }), movie(20, { profile_id: 2 })]
+  await writeSelectionRecord(2)
+  const result = await pull(context({ profile: "1" }), {})
+  assert.deepEqual(result.entries.map((entry) => entry.ref.nativeId), ["20"])
+  assert.match(mock.logs[0]!, /profile "Kids" \(#2\)/)
+  assert.equal(readProfileCacheRecord()?.activeIndex, 2)
+  assert.ok(mock.recordGets.includes("nuvio.profile-choice.connection-1"))
+})
+
+test("a saved selection that no longer exists falls back to the typed profile", async () => {
+  await writeSelectionRecord(4)
+  await pull(context({ profile: "Kids" }), null)
+  for (const call of fake.rpcCalls) {
+    if (call.name === "sync_pull_profiles") continue
+    assert.equal(call.body.p_profile_id, 2)
+  }
+  assert.equal(readProfileCacheRecord()?.activeIndex, 2)
+})
+
+test("successful syncs update the cached list and active profile", async () => {
+  await writeSelectionRecord(2)
+  fake.profiles = [
+    { id: "p1", profile_index: 1, name: "Main" },
+    { id: "p3", profile_index: 3, name: "Studio" },
+  ]
+  await pull(context({ profile: "Main" }), null)
+  const cache = readProfileCacheRecord()
+  assert.deepEqual(cache?.profiles, [
+    { index: 1, name: "Main" },
+    { index: 3, name: "Studio" },
+  ])
+  // Saved selection 2 is gone, so the typed profile "Main" is used.
+  assert.equal(cache?.activeIndex, 1)
+})
+
+test("syncs without a connection ID resolve profiles but skip profile records", async () => {
+  await pull(context({ profile: "Kids" }, { connectionId: undefined }), {})
+  assert.ok(!mock.recordSets.some((key) => key.startsWith("nuvio.profiles.")))
+  assert.ok(!mock.recordGets.some((key) => key.startsWith("nuvio.profile-choice.")))
+  assert.match(mock.logs[0]!, /profile "Kids" \(#2\)/)
+})
+
+test("an account without stored profiles uses Nuvio's implicit first profile", async () => {
+  fake.profiles = []
+  await pull(context({ profile: "" }), {})
+  for (const call of fake.rpcCalls) {
+    if (call.name === "sync_pull_profiles") continue
+    assert.equal(call.body.p_profile_id, 1)
+  }
+  assert.match(mock.logs[0]!, /profile "Profile 1" \(#1\)/)
+  assert.deepEqual(readProfileCacheRecord()?.profiles, [{ index: 1, name: "Profile 1" }])
+})
+
+test("an unexpected profile response is reported as unavailable", async () => {
+  fake.override = (_request, _fake, path) => {
+    if (path === "/rest/v1/rpc/sync_pull_profiles") return jsonResponse(200, { unexpected: true })
+    return undefined
+  }
+  const error = await expectProviderError(pull(context({ profile: "Main" }), {}))
+  assert.equal(error.code, "unavailable")
+  assert.equal(fake.callsTo("sync_pull_library").length, 0)
+  assert.equal(mock.logs.length, 0)
 })

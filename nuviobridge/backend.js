@@ -1,4 +1,4 @@
-/*! Nuvio Bridge v0.1.0 — MIT License */
+/*! Nuvio Bridge v0.1.1 — MIT License */
 "use strict";
 (() => {
   // src/errors.ts
@@ -31,18 +31,21 @@
   // src/config.ts
   var MIN_PROFILE_INDEX = 1;
   var MAX_PROFILE_INDEX = 6;
-  var DEFAULT_PROFILE_INDEX = 1;
-  function parseProfileIndex(raw) {
-    if (raw === void 0 || raw === null) return DEFAULT_PROFILE_INDEX;
+  var MAX_TYPED_PROFILE_NAME_LENGTH = 100;
+  function parseProfilePreference(raw) {
+    if (raw === void 0 || raw === null) return { kind: "auto" };
     if (typeof raw === "number") {
-      return Number.isInteger(raw) && raw >= MIN_PROFILE_INDEX && raw <= MAX_PROFILE_INDEX ? raw : null;
+      return Number.isInteger(raw) && raw >= MIN_PROFILE_INDEX && raw <= MAX_PROFILE_INDEX ? { kind: "index", index: raw } : null;
     }
     if (typeof raw !== "string") return null;
     const trimmed = raw.trim();
-    if (!trimmed) return DEFAULT_PROFILE_INDEX;
-    if (!/^\d+$/.test(trimmed)) return null;
-    const value = Number(trimmed);
-    return Number.isInteger(value) && value >= MIN_PROFILE_INDEX && value <= MAX_PROFILE_INDEX ? value : null;
+    if (!trimmed) return { kind: "auto" };
+    if (/^\d+$/.test(trimmed)) {
+      const value = Number(trimmed);
+      return value >= MIN_PROFILE_INDEX && value <= MAX_PROFILE_INDEX ? { kind: "index", index: value } : null;
+    }
+    if (trimmed.length > MAX_TYPED_PROFILE_NAME_LENGTH || /[\u0000-\u001f\u007f]/.test(trimmed)) return null;
+    return { kind: "name", name: trimmed };
   }
   function parseBoolean(raw, fallback) {
     if (typeof raw === "boolean") return raw;
@@ -60,9 +63,9 @@
     if (/\s/.test(email) || !email.includes("@")) {
       throw needsAuth("The Nuvio email saved on this connection does not look like an email address.");
     }
-    const profileIndex = parseProfileIndex(raw.profile);
-    if (profileIndex === null) {
-      throw needsAuth(`Choose a Nuvio profile from ${MIN_PROFILE_INDEX} to ${MAX_PROFILE_INDEX} on this connection.`);
+    const profilePreference = parseProfilePreference(raw.profile);
+    if (profilePreference === null) {
+      throw needsAuth("Enter a Nuvio profile name or number from 1 to 6 on this connection, or leave the profile field blank.");
     }
     const includeHistory = parseBoolean(raw.watchHistory, false);
     const handle = typeof raw.password === "string" ? raw.password : "";
@@ -74,7 +77,7 @@
       throw needsAuth("Caye could not read the saved Nuvio password. Edit this connection and enter it again.");
     }
     if (!password) throw needsAuth("Add your Nuvio password to this connection.");
-    return { email, password, profileIndex, includeHistory };
+    return { email, password, profilePreference, includeHistory };
   }
   async function sessionRecordKey(email, password) {
     const digest = await caye.crypto.hash({
@@ -90,6 +93,9 @@ ${password}`,
   // src/constants.ts
   var PLUGIN_ID = "com.aorrex.nuviobridge";
   var TRACKER_PROVIDER_ID = `${PLUGIN_ID}:tracker`;
+  var TOOLS_PROVIDER_ID = `${PLUGIN_ID}:tools`;
+  var LIST_PROFILES_ACTION_ID = `${PLUGIN_ID}:profiles`;
+  var SELECT_PROFILE_ACTION_ID = `${PLUGIN_ID}:select-profile`;
   var TRACKER_FIELDS = ["status", "progress"];
   var MOVIE_COMPLETE_RATIO = 0.9;
   var PUSH_UNSUPPORTED_REASON = "Nuvio Bridge is one-way (Nuvio to Caye) and never writes to Nuvio.";
@@ -562,6 +568,269 @@ ${password}`,
     }
   };
 
+  // src/profiles.ts
+  var MIN_PROFILE_INDEX2 = 1;
+  var MAX_PROFILE_INDEX2 = 6;
+  var MAX_PROFILE_NAME_LENGTH = 60;
+  var MAX_CONNECTION_ID_LENGTH = 200;
+  var CACHE_KEY_PREFIX = "nuvio.profiles.";
+  var SELECTION_KEY_PREFIX = "nuvio.profile-choice.";
+  var CACHE_SCHEMA_VERSION = 1;
+  function toProfileIndex(raw) {
+    let value = NaN;
+    if (typeof raw === "number") value = raw;
+    else if (typeof raw === "string" && /^\d+$/.test(raw.trim())) value = Number(raw.trim());
+    if (!Number.isInteger(value) || value < MIN_PROFILE_INDEX2 || value > MAX_PROFILE_INDEX2) return null;
+    return value;
+  }
+  function cleanProfileName(raw, index) {
+    const text = typeof raw === "string" ? raw : "";
+    const cleaned = text.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+    if (!cleaned) return `Profile ${index}`;
+    const characters = Array.from(cleaned);
+    return characters.length > MAX_PROFILE_NAME_LENGTH ? characters.slice(0, MAX_PROFILE_NAME_LENGTH).join("") : cleaned;
+  }
+  function parseNuvioProfiles(raw) {
+    if (!Array.isArray(raw)) throw unavailable("Nuvio returned an unexpected profile list.");
+    const byIndex = /* @__PURE__ */ new Map();
+    for (const item of raw) {
+      if (typeof item !== "object" || item === null) continue;
+      const row = item;
+      const index = toProfileIndex(row.profile_index);
+      if (index === null || byIndex.has(index)) continue;
+      byIndex.set(index, { index, name: cleanProfileName(row.name, index) });
+    }
+    if (byIndex.size === 0) {
+      if (raw.length === 0) return [{ index: 1, name: "Profile 1" }];
+      throw unavailable("Nuvio returned an unexpected profile list.");
+    }
+    return [...byIndex.values()].sort((a, b) => a.index - b.index);
+  }
+  function formatProfile(profile) {
+    return `#${profile.index} ${profile.name}`;
+  }
+  function describeProfiles(profiles) {
+    return profiles.map(formatProfile).join(", ");
+  }
+  function resolveProfile(profiles, preference, savedIndex) {
+    if (savedIndex !== null) {
+      const saved = profiles.find((profile) => profile.index === savedIndex);
+      if (saved) return saved;
+    }
+    if (preference.kind === "index") {
+      const chosen = profiles.find((profile) => profile.index === preference.index);
+      if (chosen) return chosen;
+      throw needsAuth(
+        `Nuvio profile ${preference.index} does not exist on this account. Available profiles: ${describeProfiles(profiles)}. Choose a profile on this connection's page or edit the profile field.`
+      );
+    }
+    if (preference.kind === "name") {
+      const wanted = preference.name.toLowerCase();
+      const matches = profiles.filter((profile) => profile.name.toLowerCase() === wanted);
+      if (matches.length === 1) return matches[0];
+      if (matches.length > 1) {
+        throw needsAuth(
+          `More than one Nuvio profile is named "${preference.name}". Pick the profile by number or on this connection's page. Available profiles: ${describeProfiles(profiles)}.`
+        );
+      }
+      throw needsAuth(
+        `Nuvio profile "${preference.name}" was not found on this account. Available profiles: ${describeProfiles(profiles)}.`
+      );
+    }
+    return profiles[0];
+  }
+  function normalizeConnectionId(raw) {
+    if (typeof raw !== "string") return null;
+    const id = raw.trim();
+    if (!id || id.length > MAX_CONNECTION_ID_LENGTH) return null;
+    if (/[\u0000-\u001f\u007f]/.test(id)) return null;
+    return id;
+  }
+  function cacheKey(connectionId) {
+    return `${CACHE_KEY_PREFIX}${connectionId}`;
+  }
+  function selectionKey(connectionId) {
+    return `${SELECTION_KEY_PREFIX}${connectionId}`;
+  }
+  function parseStoredProfiles(raw) {
+    if (!Array.isArray(raw)) return [];
+    const byIndex = /* @__PURE__ */ new Map();
+    for (const item of raw) {
+      if (typeof item !== "object" || item === null) continue;
+      const row = item;
+      const index = toProfileIndex(row.index);
+      if (index === null || byIndex.has(index) || typeof row.name !== "string") continue;
+      byIndex.set(index, { index, name: cleanProfileName(row.name, index) });
+    }
+    return [...byIndex.values()].sort((a, b) => a.index - b.index);
+  }
+  function parseCacheText(text) {
+    if (typeof text !== "string" || !text) return null;
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return null;
+    }
+    if (typeof data !== "object" || data === null) return null;
+    const record = data;
+    const profiles = parseStoredProfiles(record.profiles);
+    if (profiles.length === 0) return null;
+    const candidate = toProfileIndex(record.activeIndex);
+    const activeIndex = candidate !== null && profiles.some((profile) => profile.index === candidate) ? candidate : null;
+    return { profiles, activeIndex };
+  }
+  function parseSelectionText(text) {
+    if (typeof text !== "string" || !text) return null;
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return null;
+    }
+    if (typeof data !== "object" || data === null) return null;
+    return toProfileIndex(data.profileIndex);
+  }
+  async function readProfileCache(connectionId) {
+    try {
+      const item = await caye.records.get({ key: cacheKey(connectionId), scope: "personal" });
+      if (!item || item.value.kind !== "text") return null;
+      return parseCacheText(item.value.text);
+    } catch {
+      return null;
+    }
+  }
+  async function readProfileSelection(connectionId) {
+    try {
+      const item = await caye.records.get({ key: selectionKey(connectionId), scope: "personal" });
+      if (!item || item.value.kind !== "text") return null;
+      return parseSelectionText(item.value.text);
+    } catch {
+      return null;
+    }
+  }
+  async function writeProfileCache(connectionId, profiles, activeIndex) {
+    try {
+      await caye.records.set({
+        key: cacheKey(connectionId),
+        value: {
+          kind: "text",
+          text: JSON.stringify({ v: CACHE_SCHEMA_VERSION, profiles, activeIndex })
+        },
+        scope: "personal",
+        label: "Nuvio profiles",
+        schemaVersion: CACHE_SCHEMA_VERSION
+      });
+    } catch {
+    }
+  }
+  async function saveProfileSelection(connectionId, profileIndex) {
+    await caye.records.set({
+      key: selectionKey(connectionId),
+      value: { kind: "text", text: JSON.stringify({ profileIndex }) },
+      scope: "personal",
+      label: "Nuvio profile choice",
+      schemaVersion: 1
+    });
+  }
+  async function readProfileState(connectionId) {
+    const cache = await readProfileCache(connectionId);
+    if (!cache) return { profiles: [], activeIndex: null, loaded: false };
+    const saved = await readProfileSelection(connectionId);
+    const activeIndex = saved !== null && cache.profiles.some((profile) => profile.index === saved) ? saved : cache.activeIndex;
+    return { profiles: cache.profiles, activeIndex, loaded: true };
+  }
+  async function chooseProfile(connectionId, profileIndex) {
+    const cache = await readProfileCache(connectionId);
+    if (!cache) {
+      return {
+        profiles: [],
+        activeIndex: null,
+        loaded: false,
+        error: "Test or sync this connection once so Caye can read its Nuvio profiles."
+      };
+    }
+    const current = await readProfileState(connectionId);
+    if (!cache.profiles.some((profile) => profile.index === profileIndex)) {
+      return {
+        ...current,
+        error: `Nuvio profile #${profileIndex} is not on this account. Available profiles: ${describeProfiles(cache.profiles)}.`
+      };
+    }
+    try {
+      await saveProfileSelection(connectionId, profileIndex);
+    } catch {
+      return { ...current, error: "Caye could not save the profile choice. Try again." };
+    }
+    await writeProfileCache(connectionId, cache.profiles, profileIndex);
+    return { profiles: cache.profiles, activeIndex: profileIndex, loaded: true };
+  }
+
+  // src/actions.ts
+  var MISSING_CONNECTION_MESSAGE = "Open the Nuvio profiles card on a Nuvio Bridge connection page to choose a profile.";
+  function profileStateValue(state) {
+    const object = {
+      loaded: { kind: "boolean", boolean: state.loaded },
+      profiles: {
+        kind: "list",
+        list: state.profiles.map((profile) => ({
+          kind: "object",
+          object: {
+            index: { kind: "number", number: profile.index },
+            name: { kind: "text", text: profile.name }
+          }
+        }))
+      },
+      activeIndex: state.activeIndex === null ? { kind: "empty" } : { kind: "number", number: state.activeIndex }
+    };
+    if (state.error) object.error = { kind: "text", text: state.error };
+    return { kind: "object", object };
+  }
+  function inputObject(input) {
+    const value = input?.input;
+    if (!value || value.kind !== "object" || !value.object || typeof value.object !== "object") return {};
+    return value.object;
+  }
+  function connectionIdFromInput(input) {
+    const field = inputObject(input).connectionId;
+    if (!field || field.kind !== "text") return null;
+    return normalizeConnectionId(field.text);
+  }
+  function profileIndexFromInput(input) {
+    const field = inputObject(input).profileIndex;
+    let numeric = NaN;
+    if (field?.kind === "number") numeric = field.number;
+    else if (field?.kind === "text" && /^\d+$/.test(field.text.trim())) numeric = Number(field.text.trim());
+    return Number.isInteger(numeric) ? numeric : null;
+  }
+  function missingConnectionState() {
+    return { profiles: [], activeIndex: null, loaded: false, error: MISSING_CONNECTION_MESSAGE };
+  }
+  async function listProfiles(_context, input) {
+    const connectionId = connectionIdFromInput(input);
+    if (connectionId === null) return profileStateValue(missingConnectionState());
+    return profileStateValue(await readProfileState(connectionId));
+  }
+  async function selectProfile(_context, input) {
+    const connectionId = connectionIdFromInput(input);
+    if (connectionId === null) return profileStateValue(missingConnectionState());
+    const profileIndex = profileIndexFromInput(input);
+    if (profileIndex === null || profileIndex < MIN_PROFILE_INDEX2 || profileIndex > MAX_PROFILE_INDEX2) {
+      return profileStateValue({
+        ...await readProfileState(connectionId),
+        error: `Choose a Nuvio profile by number from ${MIN_PROFILE_INDEX2} to ${MAX_PROFILE_INDEX2}.`
+      });
+    }
+    return profileStateValue(await chooseProfile(connectionId, profileIndex));
+  }
+  async function runAction(context, input) {
+    const actionId = typeof input?.actionId === "string" ? input.actionId : "";
+    if (actionId === LIST_PROFILES_ACTION_ID) return listProfiles(context, input);
+    if (actionId === SELECT_PROFILE_ACTION_ID) return selectProfile(context, input);
+    if (!actionId) return { kind: "empty" };
+    throw unavailable(`Unknown Nuvio Bridge action: ${actionId}.`);
+  }
+
   // src/index.ts
   var LIBRARY_PAGE_SIZE = 500;
   var LIBRARY_MAX_PAGES = 400;
@@ -570,15 +839,6 @@ ${password}`,
   var HISTORY_MAX_PAGES = 200;
   var PAGE_DEADLINE_MARGIN_MS = 2500;
   var FALLBACK_DEADLINE_MS = 25e3;
-  function profileExists(profiles, index) {
-    if (!Array.isArray(profiles)) throw unavailable("Nuvio returned an unexpected profile list.");
-    return profiles.some((raw) => {
-      if (typeof raw !== "object" || raw === null) return false;
-      const value = raw.profile_index;
-      const numeric = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
-      return Number.isInteger(numeric) && numeric === index;
-    });
-  }
   function rowsFrom(value, what) {
     if (Array.isArray(value)) return value;
     if (value === null || value === void 0) return [];
@@ -633,10 +893,10 @@ ${password}`,
     }
     throw unavailable("The Nuvio watch history has more pages than one sync can read.");
   }
-  async function logSummary(profileIndex, stats) {
+  async function logSummary(profile, stats) {
     const skipped = stats.skippedNonTmdb + stats.skippedInvalid;
     const parts = [
-      `Nuvio Bridge: profile ${profileIndex} imported ${stats.movies} movie${stats.movies === 1 ? "" : "s"} and ${stats.series} series${stats.series === 1 ? "" : "s"}`
+      `Nuvio Bridge: profile ${JSON.stringify(profile.name)} (#${profile.index}) imported ${stats.movies} movie${stats.movies === 1 ? "" : "s"} and ${stats.series} series${stats.series === 1 ? "" : "s"}`
     ];
     if (skipped > 0) parts.push(`${skipped} row${skipped === 1 ? "" : "s"} without a usable TMDB ID skipped`);
     try {
@@ -658,21 +918,20 @@ ${password}`,
     }
     const config = await readConfig(context);
     const session = new NuvioSession(config);
-    const profiles = await session.rpc("sync_pull_profiles");
-    if (!profileExists(profiles, config.profileIndex)) {
-      throw needsAuth(
-        `Nuvio profile ${config.profileIndex} was not found on this account. Edit the connection and choose a profile that exists.`
-      );
-    }
+    const profiles = parseNuvioProfiles(await session.rpc("sync_pull_profiles"));
+    const connectionId = normalizeConnectionId(context.connectionId);
+    const savedIndex = connectionId === null ? null : await readProfileSelection(connectionId);
+    const profile = resolveProfile(profiles, config.profilePreference, savedIndex);
+    if (connectionId !== null) await writeProfileCache(connectionId, profiles, profile.index);
     if (input === null) {
       return { entries: [], fields: [...TRACKER_FIELDS] };
     }
     const deadline = deadlineAt(context);
-    const library = await fetchLibrary(session, config.profileIndex, deadline);
-    const progress = await fetchProgress(session, config.profileIndex);
-    const history = config.includeHistory ? await fetchHistory(session, config.profileIndex, deadline) : [];
+    const library = await fetchLibrary(session, profile.index, deadline);
+    const progress = await fetchProgress(session, profile.index);
+    const history = config.includeHistory ? await fetchHistory(session, profile.index, deadline) : [];
     const { entries, stats } = buildEntries({ library, progress, history });
-    await logSummary(config.profileIndex, stats);
+    await logSummary(profile, stats);
     return { entries, fields: [...TRACKER_FIELDS] };
   }
   async function push(_context, input) {
@@ -688,6 +947,11 @@ ${password}`,
     tracker: {
       pull,
       push
+    }
+  });
+  caye.register(TOOLS_PROVIDER_ID, {
+    action: {
+      run: runAction
     }
   });
 })();

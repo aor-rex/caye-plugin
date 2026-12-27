@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nuvio profiles</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --nb-fg: var(--foreground, #ececec);
+      --nb-muted: var(--muted-foreground, #a1a1a1);
+      --nb-card: var(--card, #1b1b1b);
+      --nb-border: var(--border, rgba(255, 255, 255, 0.14));
+      --nb-primary: var(--primary, #f5f5f5);
+      --nb-primary-fg: var(--primary-foreground, #171717);
+      --nb-radius: var(--radius-lg, 10px);
+    }
+    @media (prefers-color-scheme: light) {
+      :root:not([data-theme="dark"]) {
+        --nb-fg: var(--foreground, #171717);
+        --nb-muted: var(--muted-foreground, #666666);
+        --nb-card: var(--card, #ffffff);
+        --nb-border: var(--border, rgba(0, 0, 0, 0.14));
+        --nb-primary: var(--primary, #171717);
+        --nb-primary-fg: var(--primary-foreground, #fafafa);
+      }
+    }
+    :root[data-theme="light"] {
+      --nb-fg: var(--foreground, #171717);
+      --nb-muted: var(--muted-foreground, #666666);
+      --nb-card: var(--card, #ffffff);
+      --nb-border: var(--border, rgba(0, 0, 0, 0.14));
+      --nb-primary: var(--primary, #171717);
+      --nb-primary-fg: var(--primary-foreground, #fafafa);
+    }
+    :root[data-theme="dark"] {
+      --nb-fg: var(--foreground, #ececec);
+      --nb-muted: var(--muted-foreground, #a1a1a1);
+      --nb-card: var(--card, #1b1b1b);
+      --nb-border: var(--border, rgba(255, 255, 255, 0.14));
+      --nb-primary: var(--primary, #f5f5f5);
+      --nb-primary-fg: var(--primary-foreground, #171717);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: transparent; }
+    body {
+      color: var(--nb-fg);
+      font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    #app { display: flex; flex-direction: column; gap: 10px; padding: 2px; }
+    .lead { margin: 0; color: var(--nb-muted); font-size: 13px; }
+    .list { display: flex; flex-direction: column; gap: 8px; }
+    .row {
+      display: flex; align-items: center; gap: 12px; width: 100%;
+      padding: 10px 12px; text-align: left; font: inherit; color: inherit;
+      background: var(--nb-card); border: 1px solid var(--nb-border);
+      border-radius: var(--nb-radius); cursor: pointer;
+      transition: border-color 120ms ease, box-shadow 120ms ease;
+    }
+    .row:hover:not(:disabled) { border-color: var(--nb-primary); }
+    .row:focus-visible { outline: 2px solid var(--nb-primary); outline-offset: 2px; }
+    .row[aria-pressed="true"] { border-color: var(--nb-primary); box-shadow: inset 0 0 0 1px var(--nb-primary); }
+    .row:disabled { cursor: default; opacity: 0.72; }
+    .dot {
+      flex: none; width: 18px; height: 18px; border-radius: 999px;
+      border: 2px solid var(--nb-muted); display: inline-flex; align-items: center; justify-content: center;
+    }
+    .row[aria-pressed="true"] .dot { border-color: var(--nb-primary); }
+    .row[aria-pressed="true"] .dot::after {
+      content: ""; width: 8px; height: 8px; border-radius: 999px; background: var(--nb-primary);
+    }
+    .num { flex: none; color: var(--nb-muted); font-variant-numeric: tabular-nums; min-width: 2.2em; }
+    .name { flex: 1 1 auto; font-weight: 600; overflow-wrap: anywhere; }
+    .badge {
+      flex: none; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: var(--nb-primary); color: var(--nb-primary-fg);
+    }
+    .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .ghost {
+      font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 999px; cursor: pointer;
+      color: var(--nb-fg); background: transparent; border: 1px solid var(--nb-border);
+    }
+    .ghost:hover:not(:disabled) { border-color: var(--nb-primary); }
+    .ghost:focus-visible { outline: 2px solid var(--nb-primary); outline-offset: 2px; }
+    .ghost:disabled { cursor: default; opacity: 0.6; }
+    .note { margin: 0; color: var(--nb-muted); font-size: 12px; }
+    .banner {
+      margin: 0; padding: 9px 12px; border-radius: var(--nb-radius);
+      border: 1px solid var(--nb-border); background: var(--nb-card); font-size: 13px;
+    }
+    .banner.error { border-color: #d9534f; }
+    .empty { margin: 0; color: var(--nb-muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <script>
+    (function () {
+      "use strict"
+
+      var LIST_ACTION = "com.aorrex.nuviobridge:profiles"
+      var SELECT_ACTION = "com.aorrex.nuviobridge:select-profile"
+
+      var app = document.getElementById("app")
+      var nextId = 0
+      var pending = new Map()
+      var connectionId = null
+      var waitingForContext = true
+      var busy = false
+      var loading = false
+      var state = null
+      var loadError = ""
+      var focusedProfile = null
+
+      app.addEventListener("focusin", function (event) {
+        var target = event.target
+        if (target && target.getAttribute) {
+          var index = target.getAttribute("data-profile-index")
+          if (index !== null) focusedProfile = index
+        }
+      })
+
+      function request(message) {
+        var id = "nb-" + (++nextId)
+        return new Promise(function (resolve, reject) {
+          pending.set(id, { resolve: resolve, reject: reject })
+          var outgoing = {}
+          for (var key in message) {
+            if (Object.prototype.hasOwnProperty.call(message, key)) outgoing[key] = message[key]
+          }
+          outgoing.id = id
+          parent.postMessage(outgoing, "*")
+        })
+      }
+
+      function applyTheme(theme) {
+        if (!theme || typeof theme !== "object") return
+        var root = document.documentElement
+        if (theme.scheme === "light" || theme.scheme === "dark") {
+          root.setAttribute("data-theme", theme.scheme)
+          root.style.colorScheme = theme.scheme
+        }
+        var tokens = theme.tokens && typeof theme.tokens === "object" ? theme.tokens : null
+        if (!tokens) return
+        for (var name in tokens) {
+          if (!Object.prototype.hasOwnProperty.call(tokens, name)) continue
+          var value = tokens[name]
+          if (typeof value !== "string" && typeof value !== "number") continue
+          root.style.setProperty(name.indexOf("--") === 0 ? name : "--" + name, String(value))
+        }
+      }
+
+      window.addEventListener("message", function (event) {
+        if (event.source !== parent) return
+        var data = event.data
+        if (!data || typeof data !== "object") return
+        if (data.type === "response") {
+          var waiting = pending.get(data.id)
+          if (!waiting) return
+          pending.delete(data.id)
+          if (data.ok) waiting.resolve(data.data)
+          else waiting.reject(new Error(typeof data.error === "string" ? data.error : "Request failed."))
+          return
+        }
+        if (data.type === "event") {
+          if (data.name === "theme") {
+            applyTheme(data.payload)
+            return
+          }
+          if (data.name === "context") {
+            var payload = data.payload && typeof data.payload === "object" ? data.payload : {}
+            var nextConnection = typeof payload.connectionId === "string" ? payload.connectionId.trim() : ""
+            if (waitingForContext || nextConnection !== connectionId) {
+              waitingForContext = false
+              connectionId = nextConnection || null
+              state = null
+              loadError = ""
+              loadProfiles()
+            }
+          }
+        }
+      })
+
+      function decode(value) {
+        if (value === null || value === undefined) return null
+        if (typeof value !== "object") return value
+        if (Array.isArray(value)) return value.map(decode)
+        if (!("kind" in value)) {
+          var plain = {}
+          for (var key in value) {
+            if (Object.prototype.hasOwnProperty.call(value, key)) plain[key] = decode(value[key])
+          }
+          return plain
+        }
+        switch (value.kind) {
+          case "empty":
+            return null
+          case "text":
+            return typeof value.text === "string" ? value.text : ""
+          case "number":
+            return typeof value.number === "number" && isFinite(value.number) ? value.number : 0
+          case "boolean":
+            return value.boolean === true
+          case "list":
+            return Array.isArray(value.list) ? value.list.map(decode) : []
+          case "object": {
+            var out = {}
+            var source = value.object && typeof value.object === "object" ? value.object : {}
+            for (var name in source) {
+              if (Object.prototype.hasOwnProperty.call(source, name)) out[name] = decode(source[name])
+            }
+            return out
+          }
+          default:
+            return null
+        }
+      }
+
+      function normalizeState(raw) {
+        var data = raw && typeof raw === "object" ? raw : {}
+        var profiles = []
+        if (Array.isArray(data.profiles)) {
+          for (var i = 0; i < data.profiles.length; i++) {
+            var item = data.profiles[i]
+            if (!item || typeof item !== "object") continue
+            if (typeof item.index !== "number" || !isFinite(item.index)) continue
+            profiles.push({ index: item.index, name: typeof item.name === "string" ? item.name : "Profile " + item.index })
+          }
+        }
+        profiles.sort(function (a, b) { return a.index - b.index })
+        var active = typeof data.activeIndex === "number" && isFinite(data.activeIndex) ? data.activeIndex : null
+        if (active !== null && !profiles.some(function (p) { return p.index === active })) active = null
+        return {
+          loaded: data.loaded === true,
+          profiles: profiles,
+          activeIndex: active,
+          error: typeof data.error === "string" && data.error ? data.error : "",
+        }
+      }
+
+      function actionInput(extra) {
+        var object = {}
+        if (connectionId) object.connectionId = { kind: "text", text: connectionId }
+        if (extra) {
+          for (var key in extra) {
+            if (Object.prototype.hasOwnProperty.call(extra, key)) object[key] = extra[key]
+          }
+        }
+        return { kind: "object", object: object }
+      }
+
+      function loadProfiles() {
+        loading = true
+        loadError = ""
+        render()
+        request({ type: "action", actionId: LIST_ACTION, input: actionInput() })
+          .then(function (result) {
+            var value = result && typeof result === "object" && "value" in result ? result.value : result
+            state = normalizeState(decode(value))
+          })
+          .catch(function (error) {
+            loadError = error && error.message ? error.message : "Caye could not read the Nuvio profiles."
+          })
+          .then(function () {
+            loading = false
+            render()
+          })
+      }
+
+      function showToast(message, tone) {
+        request({ type: "toast", title: "Nuvio Bridge", message: message, tone: tone }).catch(function () {})
+      }
+
+      function selectProfile(index) {
+        if (busy || loading || !state) return
+        var chosen = null
+        for (var i = 0; i < state.profiles.length; i++) {
+          if (state.profiles[i].index === index) chosen = state.profiles[i]
+        }
+        if (!chosen) return
+        if (state.activeIndex === index) return
+        busy = true
+        render()
+        request({
+          type: "action",
+          actionId: SELECT_ACTION,
+          input: actionInput({ profileIndex: { kind: "number", number: index } }),
+        })
+          .then(function (result) {
+            var value = result && typeof result === "object" && "value" in result ? result.value : result
+            var next = normalizeState(decode(value))
+            state = next
+            if (next.error) showToast(next.error, "error")
+            else showToast("This connection will now sync " + labelFor(chosen) + ".", "success")
+          })
+          .catch(function (error) {
+            state = Object.assign({}, state, {
+              error: error && error.message ? error.message : "Caye could not save the Nuvio profile choice.",
+            })
+          })
+          .then(function () {
+            busy = false
+            render()
+          })
+      }
+
+      function labelFor(profile) {
+        return "#" + profile.index + " " + profile.name
+      }
+
+      function element(tag, className, text) {
+        var node = document.createElement(tag)
+        if (className) node.className = className
+        if (text !== undefined && text !== null) node.textContent = text
+        return node
+      }
+
+      function button(className, text, onClick) {
+        var node = element("button", className, text)
+        node.type = "button"
+        node.addEventListener("click", onClick)
+        return node
+      }
+
+      function render() {
+        var focusedIndex = focusedProfile
+        var active = document.activeElement
+        if (active && active.getAttribute) {
+          var rawIndex = active.getAttribute("data-profile-index")
+          if (rawIndex !== null) focusedIndex = rawIndex
+        }
+
+        while (app.firstChild) app.removeChild(app.firstChild)
+
+        if (loading && !state) {
+          app.appendChild(element("p", "empty", "Loading Nuvio profiles…"))
+          restoreFocus(focusedIndex)
+          return
+        }
+
+        if (loadError) {
+          app.appendChild(element("p", "banner error", loadError))
+          var retry = button("ghost", "Try again", function () { loadProfiles() })
+          retry.disabled = loading
+          var retryRow = element("div", "actions")
+          retryRow.appendChild(retry)
+          app.appendChild(retryRow)
+          restoreFocus(focusedIndex)
+          return
+        }
+
+        if (!state) {
+          app.appendChild(element("p", "empty", "Loading Nuvio profiles…"))
+          restoreFocus(focusedIndex)
+          return
+        }
+
+        if (!state.loaded || state.profiles.length === 0) {
+          app.appendChild(
+            element(
+              "p",
+              "banner",
+              state.error || "Test or sync this connection once so Caye can read its Nuvio profiles.",
+            ),
+          )
+          var refresh = button("ghost", loading ? "Refreshing…" : "Refresh", function () { loadProfiles() })
+          refresh.disabled = loading
+          var refreshRow = element("div", "actions")
+          refreshRow.appendChild(refresh)
+          app.appendChild(refreshRow)
+          restoreFocus(focusedIndex)
+          return
+        }
+
+        app.appendChild(element("p", "lead", "Choose which Nuvio profile this connection imports."))
+
+        if (state.error) app.appendChild(element("p", "banner error", state.error))
+
+        var list = element("div", "list")
+        list.setAttribute("role", "group")
+        list.setAttribute("aria-label", "Nuvio profiles")
+        for (var i = 0; i < state.profiles.length; i++) {
+          ;(function (profile) {
+            var selected = state.activeIndex === profile.index
+            var row = button("row", "", function () { selectProfile(profile.index) })
+            row.setAttribute("data-profile-index", String(profile.index))
+            row.setAttribute("aria-pressed", selected ? "true" : "false")
+            row.disabled = busy || loading
+            var dot = element("span", "dot")
+            dot.setAttribute("aria-hidden", "true")
+            row.appendChild(dot)
+            row.appendChild(element("span", "num", "#" + profile.index))
+            row.appendChild(element("span", "name", profile.name))
+            if (selected) row.appendChild(element("span", "badge", "Current"))
+            list.appendChild(row)
+          })(state.profiles[i])
+        }
+        app.appendChild(list)
+
+        var actions = element("div", "actions")
+        var reload = button("ghost", loading ? "Refreshing…" : "Refresh profiles", function () { loadProfiles() })
+        reload.disabled = loading || busy
+        actions.appendChild(reload)
+        app.appendChild(actions)
+
+        var current = null
+        for (var j = 0; j < state.profiles.length; j++) {
+          if (state.profiles[j].index === state.activeIndex) current = state.profiles[j]
+        }
+        var note = current
+          ? "Syncing " + labelFor(current) + ". The choice here overrides the profile field on the connection; run a sync to import it."
+          : "No profile is selected yet. The connection will use its saved choice, its profile field, or the first profile."
+        app.appendChild(element("p", "note", note))
+
+        restoreFocus(focusedIndex)
+      }
+
+      function restoreFocus(rawIndex) {
+        if (rawIndex === null) return
+        var rows = app.querySelectorAll("[data-profile-index]")
+        for (var i = 0; i < rows.length; i++) {
+          if (rows[i].getAttribute("data-profile-index") === rawIndex && !rows[i].disabled) {
+            try { rows[i].focus({ preventScroll: true }) } catch (error) { rows[i].focus() }
+            return
+          }
+        }
+      }
+
+      var resizeTimer = 0
+      function scheduleResize() {
+        clearTimeout(resizeTimer)
+        resizeTimer = setTimeout(function () {
+          var height = Math.max(32, Math.ceil(app.getBoundingClientRect().height) + 6)
+          parent.postMessage({ type: "event", id: "resize", name: "resize", payload: { height: height } }, "*")
+        }, 0)
+      }
+
+      if (typeof ResizeObserver !== "undefined") {
+        var observer = new ResizeObserver(scheduleResize)
+        observer.observe(app)
+      }
+      window.addEventListener("resize", scheduleResize)
+
+      render()
+      scheduleResize()
+
+      // `caye package test` invokes the backend action directly. In Caye the host
+      // always sends a context event on load; if none arrives, ask the backend
+      // without a connection so the card can explain what to do.
+      setTimeout(function () {
+        if (!waitingForContext) return
+        waitingForContext = false
+        if (state === null && !loading) loadProfiles()
+      }, 1500)
+    })()
+  </script>
+</body>
+</html>
