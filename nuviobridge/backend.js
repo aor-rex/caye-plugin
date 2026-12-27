@@ -1,4 +1,4 @@
-/*! Nuvio Bridge v0.1.3 — MIT License */
+/*! Nuvio Bridge v0.1.4 — MIT License */
 "use strict";
 (() => {
   // src/errors.ts
@@ -370,7 +370,7 @@ ${password}`,
         item.libraryStatus === "completed" ? item.statusUpdatedAt : 0,
         item.movieFinished || item.historyFinished || item.fullyWatched ? item.lastWatched : 0
       );
-      if (completedAt > 0) entry.completed = new Date(completedAt).toISOString();
+      if (completedAt > 0) entry.completed = new Date(completedAt).toISOString().slice(0, 10);
     }
     if (item.kind === "series") entry.progress = progress;
     if (item.title) entry.title = item.title;
@@ -993,7 +993,7 @@ ${password}`,
   }
   async function pull(context, input) {
     if (isWorkbenchContractCall(context)) {
-      return { entries: [], fields: [...TRACKER_FIELDS] };
+      return { entries: [], fields: [...TRACKER_FIELDS], datePrecision: "day" };
     }
     const config = await readConfig(context);
     const session = new NuvioSession(config);
@@ -1003,7 +1003,7 @@ ${password}`,
     const profile = resolveProfile(profiles, config.profilePreference, savedIndex);
     if (connectionId !== null) await writeProfileCache(connectionId, profiles, profile.index);
     if (input === null) {
-      return { entries: [], fields: [...TRACKER_FIELDS] };
+      return { entries: [], fields: [...TRACKER_FIELDS], datePrecision: "day" };
     }
     const deadline = deadlineAt(context);
     const library = await fetchLibrary(session, profile.index, deadline);
@@ -1011,7 +1011,7 @@ ${password}`,
     const history = config.includeHistory ? await fetchHistory(session, profile.index, deadline) : [];
     const { entries, stats } = buildEntries({ library, progress, history });
     await logSummary(profile, stats);
-    return { entries, fields: [...TRACKER_FIELDS] };
+    return { entries, fields: [...TRACKER_FIELDS], datePrecision: "day" };
   }
   async function push(_context, input) {
     const entries = input && Array.isArray(input.entries) ? input.entries : [];

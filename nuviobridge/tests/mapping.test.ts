@@ -400,7 +400,7 @@ test("an explicit completed status carries its completion date", () => {
     progress: [],
   })
   assert.equal(entries[0]?.status, "completed")
-  assert.equal(entries[0]?.completed, new Date(1700000000000).toISOString())
+  assert.equal(entries[0]?.completed, "2023-11-14")
 })
 
 test("newer watch activity overrides a stale library status", () => {
@@ -410,7 +410,7 @@ test("newer watch activity overrides a stale library status", () => {
     progress: [{ content_id: "tmdb:550", content_type: "movie", position: 950, duration: 1000, last_watched: 200 }],
   })
   assert.equal(finished.entries[0]?.status, "completed")
-  assert.equal(finished.entries[0]?.completed, new Date(200).toISOString())
+  assert.equal(finished.entries[0]?.completed, "1970-01-01")
 
   // Planned, then started watching after the status timestamp.
   const started = buildEntries({
@@ -442,7 +442,7 @@ test("a root watch-history marker completes a series", () => {
   assert.equal(entries.length, 1)
   assert.equal(entries[0]?.status, "completed")
   assert.equal(entries[0]?.progress, 1)
-  assert.equal(entries[0]?.completed, new Date(777).toISOString())
+  assert.equal(entries[0]?.completed, "1970-01-01")
 })
 
 test("rows without a library status keep the inferred behaviour", () => {

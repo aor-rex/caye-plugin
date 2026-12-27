@@ -10,7 +10,7 @@ const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 const lock = JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8"))
 
 test("manifest, package.json and lockfile versions match", () => {
-  assert.equal(manifest.version, "0.1.3")
+  assert.equal(manifest.version, "0.1.4")
   assert.equal(pkg.version, manifest.version)
   assert.equal(lock.version, manifest.version)
   assert.equal(lock.packages[""].version, manifest.version)

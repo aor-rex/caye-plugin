@@ -143,7 +143,7 @@ function isWorkbenchContractCall(context: Context | null | undefined): boolean {
  */
 export async function pull(context: Context, input: TrackerPullInput | null): Promise<TrackerPullResult> {
   if (isWorkbenchContractCall(context)) {
-    return { entries: [], fields: [...TRACKER_FIELDS] }
+    return { entries: [], fields: [...TRACKER_FIELDS], datePrecision: "day" }
   }
 
   const config = await readConfig(context)
@@ -159,7 +159,7 @@ export async function pull(context: Context, input: TrackerPullInput | null): Pr
 
   if (input === null) {
     // Connection probe: sign-in, token handling and profile selection are valid.
-    return { entries: [], fields: [...TRACKER_FIELDS] }
+    return { entries: [], fields: [...TRACKER_FIELDS], datePrecision: "day" }
   }
 
   const deadline = deadlineAt(context)
@@ -170,7 +170,7 @@ export async function pull(context: Context, input: TrackerPullInput | null): Pr
   const { entries, stats } = buildEntries({ library, progress, history })
   await logSummary(profile, stats)
 
-  return { entries, fields: [...TRACKER_FIELDS] }
+  return { entries, fields: [...TRACKER_FIELDS], datePrecision: "day" }
 }
 
 /**

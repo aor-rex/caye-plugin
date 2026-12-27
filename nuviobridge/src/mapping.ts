@@ -411,7 +411,8 @@ function toEntry(item: MergedItem): TrackerEntry | null {
       item.libraryStatus === "completed" ? item.statusUpdatedAt : 0,
       item.movieFinished || item.historyFinished || item.fullyWatched ? item.lastWatched : 0,
     )
-    if (completedAt > 0) entry.completed = new Date(completedAt).toISOString()
+    // Caye entry dates must be YYYY, YYYY-MM, or YYYY-MM-DD (full datetimes are rejected).
+    if (completedAt > 0) entry.completed = new Date(completedAt).toISOString().slice(0, 10)
   }
 
   if (item.kind === "series") entry.progress = progress

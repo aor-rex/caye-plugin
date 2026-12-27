@@ -384,7 +384,7 @@ test("the selected profile index is used for every RPC and only its rows are imp
 
 test("probe input null authenticates and validates the profile without reading data", async () => {
   const result = await pull(context({ profile: "2" }), null)
-  assert.deepEqual(result, { entries: [], fields: ["status", "progress", "completed"] })
+  assert.deepEqual(result, { entries: [], fields: ["status", "progress", "completed"], datePrecision: "day" })
   assert.equal(fake.signIns, 1)
   assert.deepEqual(fake.rpcCalls.map((call) => call.name), ["sync_pull_profiles"])
   assert.equal(mock.logs.length, 0)
@@ -403,7 +403,7 @@ test("probe still surfaces authentication and profile failures", async () => {
 test("the local workbench contract call returns an empty snapshot without auth or network", async () => {
   const workbenchContext = {
     pluginId: "com.aorrex.nuviobridge",
-    version: "0.1.3",
+    version: "0.1.4",
     actorId: "workbench-actor",
     invocationId: "workbench-tracker.pull",
     abilities: [],
@@ -411,7 +411,7 @@ test("the local workbench contract call returns an empty snapshot without auth o
     config: {},
   }
   const result = await pull(workbenchContext, {})
-  assert.deepEqual(result, { entries: [], fields: ["status", "progress", "completed"] })
+  assert.deepEqual(result, { entries: [], fields: ["status", "progress", "completed"], datePrecision: "day" })
   assert.equal(mock.requests.length, 0)
   assert.equal(mock.recordGets.length, 0)
   assert.equal(mock.logs.length, 0)
