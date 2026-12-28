@@ -8,7 +8,7 @@
     "shows"
   ],
   "publisher": "aor-rex",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "MIT",
   "sdk": "^1.0.0",
   "backend": "backend.js",
@@ -100,5 +100,5 @@
       "hint": "Optional. Used for title-based TMDB/IMDb fallback when text search needs it."
     }
   ],
-  "releaseNotes": "Fixes empty results: improve TMDB title matching (v/vs), try multiple candidates, and add debug logging."
+  "releaseNotes": "Fixes Caye runtime 403/unreachable on torrentio.strem.fun by sending browser User-Agent headers and logging HTTP failures."
 }

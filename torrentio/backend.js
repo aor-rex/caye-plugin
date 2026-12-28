@@ -1,4 +1,4 @@
-/*! Torrentio v0.1.1 — MIT License */
+/*! Torrentio v0.1.2 — MIT License */
 "use strict";
 (() => {
   // src/index.ts
@@ -95,12 +95,31 @@
   }
   async function fetchJson(url) {
     try {
-      const res = await caye.http({ url, method: "GET", headers: { accept: "application/json" } });
-      if (res.status < 200 || res.status >= 300) return null;
+      const res = await caye.http({
+        url,
+        method: "GET",
+        headers: {
+          accept: "application/json",
+          "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        }
+      });
+      if (res.status < 200 || res.status >= 300) {
+        const host = (url.match(/^https?:\/\/([^/]+)/i) || [])[1] || "unknown";
+        try {
+          await caye.log(`Torrentio: http ${res.status} ${host}`);
+        } catch {
+        }
+        return null;
+      }
       const body = typeof res.body === "string" ? res.body : "";
       if (!body) return null;
       return JSON.parse(body);
-    } catch {
+    } catch (err) {
+      const host = (url.match(/^https?:\/\/([^/]+)/i) || [])[1] || "unknown";
+      try {
+        await caye.log(`Torrentio: http error ${host}`);
+      } catch {
+      }
       return null;
     }
   }
