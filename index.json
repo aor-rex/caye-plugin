@@ -19,6 +19,25 @@
         "integration"
       ],
       "icon": "https://raw.githubusercontent.com/aor-rex/caye-plugin/main/nuviobridge/assets/icon.png"
+    },
+    {
+      "pluginId": "com.aorrex.tpbv2",
+      "name": "TPB v2",
+      "version": "0.1.0",
+      "url": "https://github.com/aor-rex/caye-plugin/releases/download/tpbv2-v0.1.0/tpbv2-0.1.0.caye.zip",
+      "digest": "043a3eb6452f70c7f7f6abde3867f9dfe993b149d12c5f4c6ef714e932954f7e",
+      "publisher": "aor-rex",
+      "sdk": "^1.0.0",
+      "notes": "Initial Caye release: TPB v2 acquisition provider (apibay.org) ported from Seanime extension.",
+      "description": "Finds movie and TV torrents from The Pirate Bay (apibay.org).",
+      "tags": [
+        "movies",
+        "shows"
+      ],
+      "capabilities": [
+        "integration"
+      ],
+      "icon": "https://raw.githubusercontent.com/aor-rex/caye-plugin/main/tpbv2/assets/icon.png"
     }
   ]
 }
