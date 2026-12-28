@@ -4,12 +4,12 @@
     {
       "pluginId": "com.aorrex.nuviobridge",
       "name": "Nuvio Bridge",
-      "version": "0.1.4",
-      "url": "https://github.com/aor-rex/caye-plugin/releases/download/nuviobridge-v0.1.4/nuviobridge-0.1.4.caye.zip",
-      "digest": "64a5c5d0ef9dd26148f6eccd59d3c68e2430323ca8057cf2587f396f8cbf51c6",
+      "version": "0.1.5",
+      "url": "https://github.com/aor-rex/caye-plugin/releases/download/nuviobridge-v0.1.5/nuviobridge-0.1.5.caye.zip",
+      "digest": "55ecc321d0a9526a78a80cbd19aadaf34968ec78d333745ab1df662dae965346",
       "publisher": "aor-rex",
       "sdk": "^1.0.0",
-      "notes": "Fixes first-sync failures: completion dates are now sent as YYYY-MM-DD, which is the format Caye validates, instead of full datetimes that were rejected.",
+      "notes": "Fixes IMDb-only Nuvio entries not importing: adds a dedicated IMDb-tracked provider (Caye allows one tracked tag per type per provider) so tt-keyed items resolve instead of being deferred.",
       "description": "Imports your Nuvio Cloud library and watch progress into Caye. One-way only: Nuvio to Caye.",
       "tags": [
         "movies",
