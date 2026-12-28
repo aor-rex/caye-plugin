@@ -8,16 +8,14 @@
     "streaming"
   ],
   "publisher": "aor-rex",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "license": "MIT",
   "sdk": "^1.0.0",
   "backend": "backend.js",
   "sourceMap": "backend.js.map",
   "resourceClass": "ordinary",
   "dataVersion": 1,
-  "kinds": [
-    "caye:video"
-  ],
+  "kinds": [],
   "permissions": [
     "http:*"
   ],
@@ -44,5 +42,5 @@
       ]
     }
   ],
-  "releaseNotes": "Fix manifest: add top-level kinds for Caye package validation; HLS resolve (sub/dub/hsub)."
+  "releaseNotes": "Fix manifest top-level kinds type for Caye validation; direct HLS resolve (sub/dub/hsub)."
 }
