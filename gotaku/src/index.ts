@@ -337,7 +337,8 @@ export async function find(_context: Context, ref: any): Promise<any> {
   const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString()
   const items = modes.map((m) => ({
     id: m.id,
-    origin: "http",
+    name: m.label,
+    origin: "hls",
     capabilities: ["video"],
     expiresAt,
     tracks: [{ id: "auto", type: "video", language: "und", role: "main", label: "Video" }],

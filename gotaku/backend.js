@@ -1,4 +1,4 @@
-/*! Gotaku v0.1.12 — MIT License */
+/*! Gotaku v0.1.13 — MIT License */
 "use strict";
 (() => {
   // src/index.ts
@@ -314,7 +314,8 @@
     const expiresAt = new Date(Date.now() + 30 * 60 * 1e3).toISOString();
     const items = modes.map((m) => ({
       id: m.id,
-      origin: "http",
+      name: m.label,
+      origin: "hls",
       capabilities: ["video"],
       expiresAt,
       tracks: [{ id: "auto", type: "video", language: "und", role: "main", label: "Video" }],
