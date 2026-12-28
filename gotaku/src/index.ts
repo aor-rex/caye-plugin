@@ -52,21 +52,16 @@ async function httpText(url: string, referer = SITE + "/"): Promise<{status:numb
 }
 
 async function httpBytes(url: string, referer = SITE + "/"): Promise<{status:number, bytes:Uint8Array, contentType:string}> {
-  const res = await caye.http({
-    url,
+  const res = await fetch(url, {
     method: "GET",
-    encoding: "base64",
     headers: {
       accept: "*/*",
       "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
       referer,
     },
   })
-  const b64 = typeof res.body === "string" ? res.body : ""
-  const bin = atob(b64)
-  const bytes = new Uint8Array(bin.length)
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
-  const ct = String((res.headers || {})["content-type"] || (res.headers || {})["Content-Type"] || "").toLowerCase()
+  const bytes = new Uint8Array(await res.arrayBuffer())
+  const ct = String(res.headers.get("content-type") || "").toLowerCase()
   return { status: res.status, bytes, contentType: ct }
 }
 

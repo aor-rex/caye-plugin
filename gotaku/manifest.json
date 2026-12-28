@@ -8,7 +8,7 @@
     "streaming"
   ],
   "publisher": "aor-rex",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "license": "MIT",
   "sdk": "^1.0.0",
   "backend": "backend.js",
@@ -42,5 +42,5 @@
       ]
     }
   ],
-  "releaseNotes": "Fix manifest top-level kinds type for Caye validation; direct HLS resolve (sub/dub/hsub)."
+  "releaseNotes": "Fix runtime: use fetch() for encrypted binary responses (remove invalid caye.http encoding field)."
 }
