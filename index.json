@@ -21,6 +21,25 @@
       "icon": "https://raw.githubusercontent.com/aor-rex/caye-plugin/main/nuviobridge/assets/icon.png"
     },
     {
+      "pluginId": "com.aorrex.torrentio",
+      "name": "Torrentio",
+      "version": "0.1.0",
+      "url": "https://github.com/aor-rex/caye-plugin/releases/download/torrentio-v0.1.0/torrentio-0.1.0.caye.zip",
+      "digest": "6a74d39948a3919bdcafcf5fed9b5cb329b81ddbf503ed5835ea01be6aac45fb",
+      "publisher": "aor-rex",
+      "sdk": "^1.0.0",
+      "notes": "Initial Caye release: Torrentio acquisition provider (magnets only) ported from Seanime extension, with TMDB title-to-IMDb fallback.",
+      "description": "Finds movie and TV torrents from Torrentio (torrentio.strem.fun).",
+      "tags": [
+        "movies",
+        "shows"
+      ],
+      "capabilities": [
+        "integration"
+      ],
+      "icon": "https://raw.githubusercontent.com/aor-rex/caye-plugin/main/torrentio/assets/icon.png"
+    },
+    {
       "pluginId": "com.aorrex.tpbv2",
       "name": "TPB v2",
       "version": "0.1.0",
