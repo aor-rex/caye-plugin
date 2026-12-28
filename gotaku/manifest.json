@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "com.aorrex.gotaku",
   "name": "Gotaku",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "releaseNotes": "Initial release: search, list episodes, and resolve Gotaku streams (sub/dub/hsub).",
   "description": "Stream anime from Gotaku (sub, dub, hsub).",
   "author": "Aor-Dev",
