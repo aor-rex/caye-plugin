@@ -4,7 +4,7 @@ import { jsonResponse, providerFailure } from "./mock-caye.ts"
 import { FakeNuvio, type FakeRow } from "./fake-nuvio.ts"
 import { NUVIO_BASE_URL, NUVIO_PUBLISHABLE_KEY, retryAfterSeconds } from "../src/nuvio.ts"
 import { parseStoredToken, parseTokenResponse } from "../src/nuvio.ts"
-import { mock, pull, setupConnection, context, expectProviderError } from "./harness.ts"
+import { mock, pull, pullImdb, setupConnection, context, expectProviderError } from "./harness.ts"
 import { sessionRecordKey } from "../src/config.ts"
 import type { TrackerPullResult } from "../src/caye.ts"
 
@@ -78,7 +78,9 @@ test("first sync signs in, caches the session, pulls the selected profile and ma
     { content_id: "tmdb:1396", content_type: "series", season: 1, episode: 2, position: 100, duration: 3000, last_watched: 125 },
   ]
 
-  const result: TrackerPullResult = await pull(context(), {})
+  const ctx = context()
+  // Both tracker providers are called for the same sync; concurrent calls share one fetch.
+  const [result, imdbResult] = await Promise.all([pull(ctx, {}), pullImdb(ctx, {})])
   assert.deepEqual(result.fields, ["status", "progress", "completed"])
   assert.ok(!("cursor" in result), "full snapshots do not use a cursor")
 
@@ -88,8 +90,13 @@ test("first sync signs in, caches the session, pulls the selected profile and ma
   const seriesEntry = result.entries.find((entry) => entry.ref.nativeId === "1396")
   assert.equal(seriesEntry?.status, "in-progress")
   assert.equal(seriesEntry?.progress, 2)
-  assert.equal(result.entries.length, 3, "TMDB and IMDb rows both import")
-  const imdbEntry = result.entries.find((entry) => entry.ref.nativeId === "tt0000999")
+  assert.equal(result.entries.length, 2, "TMDB provider returns only TMDB-keyed rows")
+  assert.ok(result.entries.every((entry) => entry.ids && "tmdbid" in (entry.ids as object)))
+
+  // IMDb-keyed rows are served by the dedicated IMDb tracker provider (Caye allows
+  // one tracked tag per type per provider).
+  assert.equal(imdbResult.entries.length, 1, "IMDb provider returns only IMDb-keyed rows")
+  const imdbEntry = imdbResult.entries[0]
   assert.deepEqual(imdbEntry?.ids, { imdbid: "tt0000999" })
   assert.equal(imdbEntry?.status, "planning")
 
@@ -403,7 +410,7 @@ test("probe still surfaces authentication and profile failures", async () => {
 test("the local workbench contract call returns an empty snapshot without auth or network", async () => {
   const workbenchContext = {
     pluginId: "com.aorrex.nuviobridge",
-    version: "0.1.4",
+    version: "0.1.5",
     actorId: "workbench-actor",
     invocationId: "workbench-tracker.pull",
     abilities: [],

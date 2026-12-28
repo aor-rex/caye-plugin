@@ -8,7 +8,7 @@
     "shows"
   ],
   "publisher": "aor-rex",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "license": "MIT",
   "sdk": "^1.0.0",
   "backend": "backend.js",
@@ -45,6 +45,36 @@
           "providerId": "com.aorrex.nuviobridge:tracker",
           "type": "series",
           "tag": "tmdbid",
+          "tagTypes": [
+            "tv"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "com.aorrex.nuviobridge:tracker-imdb",
+      "name": "Nuvio",
+      "methods": [
+        "tracker.pull",
+        "tracker.push"
+      ],
+      "kinds": [],
+      "connectionScopes": [
+        "personal"
+      ],
+      "tracks": [
+        {
+          "providerId": "com.aorrex.nuviobridge:tracker-imdb",
+          "type": "movie",
+          "tag": "imdbid",
+          "tagTypes": [
+            "movie"
+          ]
+        },
+        {
+          "providerId": "com.aorrex.nuviobridge:tracker-imdb",
+          "type": "series",
+          "tag": "imdbid",
           "tagTypes": [
             "tv"
           ]
@@ -97,7 +127,7 @@
       "hint": "Also read Nuvio's watch history to mark watched movies as completed and count watched episodes."
     }
   ],
-  "releaseNotes": "Fixes first-sync failures: completion dates are now sent as YYYY-MM-DD, which is the format Caye validates, instead of full datetimes that were rejected.",
+  "releaseNotes": "Fixes IMDb-only Nuvio entries not importing: adds a dedicated IMDb-tracked provider (Caye allows one tracked tag per type per provider) so tt-keyed items resolve instead of being deferred.",
   "actions": [
     {
       "id": "com.aorrex.nuviobridge:profiles",

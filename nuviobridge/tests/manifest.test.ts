@@ -10,7 +10,7 @@ const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 const lock = JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8"))
 
 test("manifest, package.json and lockfile versions match", () => {
-  assert.equal(manifest.version, "0.1.4")
+  assert.equal(manifest.version, "0.1.5")
   assert.equal(pkg.version, manifest.version)
   assert.equal(lock.version, manifest.version)
   assert.equal(lock.packages[""].version, manifest.version)
@@ -32,15 +32,23 @@ test("the plugin icon is the square Nuvio logo PNG and fits Caye's limits", () =
   assert.equal(width, 512)
 })
 
-test("tracker tracks use the TMDB tag (IMDb entries pair via their imdbid entry ID)", () => {
-  // Caye allows one tracked tag per type per provider; IMDb-carrying entries
-  // include imdbid in `ids`, which Caye also matches against catalogs.
-  const tracker = manifest.providers.find((provider: { id: string }) => provider.id === "com.aorrex.nuviobridge:tracker")
-  assert.ok(tracker)
+test("tracker tracks are split by tag because Caye allows one tracked tag per type per provider", () => {
+  const tmdb = manifest.providers.find((provider: { id: string }) => provider.id === "com.aorrex.nuviobridge:tracker")
+  const imdb = manifest.providers.find((provider: { id: string }) => provider.id === "com.aorrex.nuviobridge:tracker-imdb")
+  assert.ok(tmdb)
+  assert.ok(imdb)
   assert.deepEqual(
-    tracker.tracks.map((track: { type: string; tag: string }) => `${track.type}:${track.tag}`).sort(),
+    tmdb.tracks.map((track: { type: string; tag: string }) => `${track.type}:${track.tag}`).sort(),
     ["movie:tmdbid", "series:tmdbid"],
   )
+  assert.deepEqual(
+    imdb.tracks.map((track: { type: string; tag: string }) => `${track.type}:${track.tag}`).sort(),
+    ["movie:imdbid", "series:imdbid"],
+  )
+  for (const provider of [tmdb, imdb]) {
+    assert.deepEqual(provider.methods, ["tracker.pull", "tracker.push"])
+    assert.deepEqual(provider.connectionScopes, ["personal"])
+  }
 })
 
 test("the profile connection field is optional free text, not a static choice list", () => {
@@ -63,7 +71,11 @@ test("actions are declared on the tools provider with granted top-level permissi
   assert.deepEqual(tools.methods, ["action.run"])
   assert.ok(
     manifest.providers.some((provider: { id: string }) => provider.id === "com.aorrex.nuviobridge:tracker"),
-    "tracker provider is still declared",
+    "tmdb tracker provider is still declared",
+  )
+  assert.ok(
+    manifest.providers.some((provider: { id: string }) => provider.id === "com.aorrex.nuviobridge:tracker-imdb"),
+    "imdb tracker provider is still declared",
   )
   for (const action of manifest.actions) {
     assert.equal(action.providerId, tools.id)

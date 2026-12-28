@@ -10,6 +10,7 @@ export const mock = new MockCayeApi()
 const plugin = await import("../src/index.ts")
 
 export const pull = plugin.pull
+export const pullImdb = plugin.pullImdb
 export const push = plugin.push
 export const runAction = plugin.runAction
 
@@ -18,6 +19,7 @@ export { NuvioSession }
 
 // Imported directly so tests can construct one without the host registration side effects.
 export const REGISTERED_PROVIDER_ID = "com.aorrex.nuviobridge:tracker"
+export const REGISTERED_IMDB_PROVIDER_ID = "com.aorrex.nuviobridge:tracker-imdb"
 export const TOOLS_PROVIDER_ID = "com.aorrex.nuviobridge:tools"
 
 /** Resets the mock host and wires it to a fresh FakeNuvio. */
@@ -43,7 +45,7 @@ export function context(
 ): Context {
   return {
     pluginId: "com.aorrex.nuviobridge",
-    version: "0.1.4",
+    version: "0.1.5",
     actorId: "actor-1",
     connectionId: "connection-1",
     invocationId: "invocation-1",

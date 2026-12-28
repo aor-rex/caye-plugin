@@ -1,4 +1,4 @@
-/*! Nuvio Bridge v0.1.4 — MIT License */
+/*! Nuvio Bridge v0.1.5 — MIT License */
 "use strict";
 (() => {
   // src/errors.ts
@@ -93,6 +93,7 @@ ${password}`,
   // src/constants.ts
   var PLUGIN_ID = "com.aorrex.nuviobridge";
   var TRACKER_PROVIDER_ID = `${PLUGIN_ID}:tracker`;
+  var TRACKER_IMDB_PROVIDER_ID = `${PLUGIN_ID}:tracker-imdb`;
   var TOOLS_PROVIDER_ID = `${PLUGIN_ID}:tools`;
   var LIST_PROFILES_ACTION_ID = `${PLUGIN_ID}:profiles`;
   var SELECT_PROFILE_ACTION_ID = `${PLUGIN_ID}:select-profile`;
@@ -912,6 +913,7 @@ ${password}`,
   var HISTORY_MAX_PAGES = 200;
   var PAGE_DEADLINE_MARGIN_MS = 2500;
   var FALLBACK_DEADLINE_MS = 25e3;
+  var snapshotCache = /* @__PURE__ */ new Map();
   function rowsFrom(value, what) {
     if (Array.isArray(value)) return value;
     if (value === null || value === void 0) return [];
@@ -991,27 +993,68 @@ ${password}`,
     if (cfg === void 0 || cfg === null) return true;
     return typeof cfg === "object" && Object.keys(cfg).length === 0;
   }
-  async function pull(context, input) {
+  function cacheKey2(context) {
+    return normalizeConnectionId(context.connectionId) ?? "__none__";
+  }
+  async function loadSnapshot(context) {
+    const key = cacheKey2(context);
+    const inflight = snapshotCache.get(key);
+    if (inflight) return inflight;
+    const promise = (async () => {
+      const config = await readConfig(context);
+      const session = new NuvioSession(config);
+      const profiles = parseNuvioProfiles(await session.rpc("sync_pull_profiles"));
+      const connectionId = normalizeConnectionId(context.connectionId);
+      const savedIndex = connectionId === null ? null : await readProfileSelection(connectionId);
+      const profile = resolveProfile(profiles, config.profilePreference, savedIndex);
+      if (connectionId !== null) await writeProfileCache(connectionId, profiles, profile.index);
+      const deadline = deadlineAt(context);
+      const library = await fetchLibrary(session, profile.index, deadline);
+      const progress = await fetchProgress(session, profile.index);
+      const history = config.includeHistory ? await fetchHistory(session, profile.index, deadline) : [];
+      const { entries, stats } = buildEntries({ library, progress, history });
+      await logSummary(profile, stats);
+      return { entries, stats, profile };
+    })();
+    snapshotCache.set(key, promise);
+    void promise.then(
+      () => {
+        if (snapshotCache.get(key) === promise) snapshotCache.delete(key);
+      },
+      () => {
+        if (snapshotCache.get(key) === promise) snapshotCache.delete(key);
+      }
+    );
+    return promise;
+  }
+  function filterEntries(entries, tag) {
+    return entries.filter((entry) => {
+      const ids = entry.ids;
+      return typeof ids?.[tag] === "string" && ids[tag] !== "";
+    });
+  }
+  async function pullForTag(context, input, tag) {
     if (isWorkbenchContractCall(context)) {
       return { entries: [], fields: [...TRACKER_FIELDS], datePrecision: "day" };
     }
-    const config = await readConfig(context);
-    const session = new NuvioSession(config);
-    const profiles = parseNuvioProfiles(await session.rpc("sync_pull_profiles"));
-    const connectionId = normalizeConnectionId(context.connectionId);
-    const savedIndex = connectionId === null ? null : await readProfileSelection(connectionId);
-    const profile = resolveProfile(profiles, config.profilePreference, savedIndex);
-    if (connectionId !== null) await writeProfileCache(connectionId, profiles, profile.index);
     if (input === null) {
+      const config = await readConfig(context);
+      const session = new NuvioSession(config);
+      const profiles = parseNuvioProfiles(await session.rpc("sync_pull_profiles"));
+      const connectionId = normalizeConnectionId(context.connectionId);
+      const savedIndex = connectionId === null ? null : await readProfileSelection(connectionId);
+      const profile = resolveProfile(profiles, config.profilePreference, savedIndex);
+      if (connectionId !== null) await writeProfileCache(connectionId, profiles, profile.index);
       return { entries: [], fields: [...TRACKER_FIELDS], datePrecision: "day" };
     }
-    const deadline = deadlineAt(context);
-    const library = await fetchLibrary(session, profile.index, deadline);
-    const progress = await fetchProgress(session, profile.index);
-    const history = config.includeHistory ? await fetchHistory(session, profile.index, deadline) : [];
-    const { entries, stats } = buildEntries({ library, progress, history });
-    await logSummary(profile, stats);
-    return { entries, fields: [...TRACKER_FIELDS], datePrecision: "day" };
+    const snapshot = await loadSnapshot(context);
+    return { entries: filterEntries(snapshot.entries, tag), fields: [...TRACKER_FIELDS], datePrecision: "day" };
+  }
+  async function pull(context, input) {
+    return pullForTag(context, input, "tmdbid");
+  }
+  async function pullImdb(context, input) {
+    return pullForTag(context, input, "imdbid");
   }
   async function push(_context, input) {
     const entries = input && Array.isArray(input.entries) ? input.entries : [];
@@ -1025,6 +1068,12 @@ ${password}`,
   caye.register(TRACKER_PROVIDER_ID, {
     tracker: {
       pull,
+      push
+    }
+  });
+  caye.register(TRACKER_IMDB_PROVIDER_ID, {
+    tracker: {
+      pull: pullImdb,
       push
     }
   });

@@ -2,6 +2,7 @@ import type { TrackerField } from "./caye.ts"
 
 export const PLUGIN_ID = "com.aorrex.nuviobridge"
 export const TRACKER_PROVIDER_ID = `${PLUGIN_ID}:tracker`
+export const TRACKER_IMDB_PROVIDER_ID = `${PLUGIN_ID}:tracker-imdb`
 export const TOOLS_PROVIDER_ID = `${PLUGIN_ID}:tools`
 export const LIST_PROFILES_ACTION_ID = `${PLUGIN_ID}:profiles`
 export const SELECT_PROFILE_ACTION_ID = `${PLUGIN_ID}:select-profile`

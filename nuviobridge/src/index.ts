@@ -11,11 +11,12 @@ import { readConfig } from "./config.ts"
 import {
   PUSH_UNSUPPORTED_REASON,
   TRACKER_FIELDS,
+  TRACKER_IMDB_PROVIDER_ID,
   TRACKER_PROVIDER_ID,
   TOOLS_PROVIDER_ID,
 } from "./constants.ts"
 import { unavailable } from "./errors.ts"
-import { buildEntries, type MappingStats } from "./mapping.ts"
+import { buildEntries, type MappingResult, type MappingStats } from "./mapping.ts"
 import { NuvioSession } from "./nuvio.ts"
 import {
   normalizeConnectionId,
@@ -39,6 +40,16 @@ const HISTORY_MAX_PAGES = 200
 /** Do not start another page when less than this remains before context.deadline. */
 const PAGE_DEADLINE_MARGIN_MS = 2500
 const FALLBACK_DEADLINE_MS = 25_000
+/** Reuse one Nuvio fetch when Caye calls both tracker providers for the same sync. */
+interface Snapshot {
+  entries: MappingResult["entries"]
+  stats: MappingStats
+  profile: NuvioProfile
+}
+
+// In-flight only: dedupes concurrent calls (both providers in one sync) without
+// making later syncs stale.
+const snapshotCache = new Map<string, Promise<Snapshot>>()
 
 function rowsFrom(value: unknown, what: string): unknown[] {
   if (Array.isArray(value)) return value
@@ -135,42 +146,85 @@ function isWorkbenchContractCall(context: Context | null | undefined): boolean {
   return typeof cfg === "object" && Object.keys(cfg).length === 0
 }
 
-/**
- * tracker.pull
- *
- * Caye calls this with null input to probe a connection, or with {} / { cursor }
- * for a sync. Every sync is a full snapshot of the selected Nuvio profile.
- */
-export async function pull(context: Context, input: TrackerPullInput | null): Promise<TrackerPullResult> {
+function cacheKey(context: Context): string {
+  return normalizeConnectionId(context.connectionId) ?? "__none__"
+}
+
+async function loadSnapshot(context: Context): Promise<Snapshot> {
+  const key = cacheKey(context)
+  const inflight = snapshotCache.get(key)
+  if (inflight) return inflight
+
+  const promise = (async (): Promise<Snapshot> => {
+    const config = await readConfig(context)
+    const session = new NuvioSession(config)
+
+    const profiles = parseNuvioProfiles(await session.rpc("sync_pull_profiles"))
+    const connectionId = normalizeConnectionId(context.connectionId)
+    const savedIndex = connectionId === null ? null : await readProfileSelection(connectionId)
+    const profile = resolveProfile(profiles, config.profilePreference, savedIndex)
+
+    // Cache the real profile list so the connection page can show names and numbers.
+    if (connectionId !== null) await writeProfileCache(connectionId, profiles, profile.index)
+
+    const deadline = deadlineAt(context)
+    const library = await fetchLibrary(session, profile.index, deadline)
+    const progress = await fetchProgress(session, profile.index)
+    const history = config.includeHistory ? await fetchHistory(session, profile.index, deadline) : []
+
+    const { entries, stats } = buildEntries({ library, progress, history })
+    await logSummary(profile, stats)
+    return { entries, stats, profile }
+  })()
+
+  snapshotCache.set(key, promise)
+  void promise.then(
+    () => { if (snapshotCache.get(key) === promise) snapshotCache.delete(key) },
+    () => { if (snapshotCache.get(key) === promise) snapshotCache.delete(key) },
+  )
+  return promise
+}
+
+function filterEntries(entries: MappingResult["entries"], tag: "tmdbid" | "imdbid"): MappingResult["entries"] {
+  return entries.filter((entry) => {
+    const ids = entry.ids as Record<string, unknown> | undefined
+    return typeof ids?.[tag] === "string" && ids[tag] !== ""
+  })
+}
+
+async function pullForTag(context: Context, input: TrackerPullInput | null, tag: "tmdbid" | "imdbid"): Promise<TrackerPullResult> {
   if (isWorkbenchContractCall(context)) {
     return { entries: [], fields: [...TRACKER_FIELDS], datePrecision: "day" }
   }
 
-  const config = await readConfig(context)
-  const session = new NuvioSession(config)
-
-  const profiles = parseNuvioProfiles(await session.rpc("sync_pull_profiles"))
-  const connectionId = normalizeConnectionId(context.connectionId)
-  const savedIndex = connectionId === null ? null : await readProfileSelection(connectionId)
-  const profile = resolveProfile(profiles, config.profilePreference, savedIndex)
-
-  // Cache the real profile list so the connection page can show names and numbers.
-  if (connectionId !== null) await writeProfileCache(connectionId, profiles, profile.index)
-
   if (input === null) {
     // Connection probe: sign-in, token handling and profile selection are valid.
+    const config = await readConfig(context)
+    const session = new NuvioSession(config)
+    const profiles = parseNuvioProfiles(await session.rpc("sync_pull_profiles"))
+    const connectionId = normalizeConnectionId(context.connectionId)
+    const savedIndex = connectionId === null ? null : await readProfileSelection(connectionId)
+    const profile = resolveProfile(profiles, config.profilePreference, savedIndex)
+    if (connectionId !== null) await writeProfileCache(connectionId, profiles, profile.index)
     return { entries: [], fields: [...TRACKER_FIELDS], datePrecision: "day" }
   }
 
-  const deadline = deadlineAt(context)
-  const library = await fetchLibrary(session, profile.index, deadline)
-  const progress = await fetchProgress(session, profile.index)
-  const history = config.includeHistory ? await fetchHistory(session, profile.index, deadline) : []
+  const snapshot = await loadSnapshot(context)
+  return { entries: filterEntries(snapshot.entries, tag), fields: [...TRACKER_FIELDS], datePrecision: "day" }
+}
 
-  const { entries, stats } = buildEntries({ library, progress, history })
-  await logSummary(profile, stats)
+/**
+ * tracker.pull (TMDB-tracked entries)
+ */
+export async function pull(context: Context, input: TrackerPullInput | null): Promise<TrackerPullResult> {
+  return pullForTag(context, input, "tmdbid")
+}
 
-  return { entries, fields: [...TRACKER_FIELDS], datePrecision: "day" }
+/**
+ * tracker.pull (IMDb-tracked entries)
+ */
+export async function pullImdb(context: Context, input: TrackerPullInput | null): Promise<TrackerPullResult> {
+  return pullForTag(context, input, "imdbid")
 }
 
 /**
@@ -192,6 +246,13 @@ export async function push(_context: Context, input: TrackerPushInput): Promise<
 caye.register(TRACKER_PROVIDER_ID, {
   tracker: {
     pull,
+    push,
+  },
+})
+
+caye.register(TRACKER_IMDB_PROVIDER_ID, {
+  tracker: {
+    pull: pullImdb,
     push,
   },
 })
