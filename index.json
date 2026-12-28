@@ -6,7 +6,7 @@
       "name": "Nuvio Bridge",
       "version": "0.1.5",
       "url": "https://github.com/aor-rex/caye-plugin/releases/download/nuviobridge-v0.1.5/nuviobridge-0.1.5.caye.zip",
-      "digest": "55ecc321d0a9526a78a80cbd19aadaf34968ec78d333745ab1df662dae965346",
+      "digest": "9817cf674567af46ad7e839212248e8a44d0ad5d7a72872a94d859947a1d37e9",
       "publisher": "aor-rex",
       "sdk": "^1.0.0",
       "notes": "Fixes IMDb-only Nuvio entries not importing: adds a dedicated IMDb-tracked provider (Caye allows one tracked tag per type per provider) so tt-keyed items resolve instead of being deferred.",
