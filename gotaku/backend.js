@@ -1,4 +1,4 @@
-/*! Gotaku v0.1.11 — MIT License */
+/*! Gotaku v0.1.12 — MIT License */
 "use strict";
 (() => {
   // src/index.ts
@@ -270,10 +270,12 @@
     const number = num(ep.number) ?? 0;
     const label = str(ep.label) || String(number || "");
     const name = str(ep.name) || `Episode ${label}`;
+    const fullName = `${label}. ${name}`.replace(/^\.\s*/, name);
     return {
       ref: { providerId: PROVIDER_ID, type: "episode", nativeId: `${titleId}/${epId}/${number}` },
+      number,
+      name: fullName,
       kindId: "caye:video",
-      name: `${label}. ${name}`.replace(/^\.\s*/, name),
       artwork: str(ep.thumbnail_url) ? [{ role: "thumbnail", mediaType: "image", url: str(ep.thumbnail_url) }] : [],
       fields: {
         number,
@@ -286,12 +288,12 @@
   }
   async function list(_context, ref) {
     const titleId = cleanText(ref?.nativeId, 100);
-    if (!titleId) return { items: [], state: "complete" };
+    if (!titleId) return { installments: [], state: "complete" };
     const payload = await apiGetEncrypted(`/titles/${encodeURIComponent(titleId)}/episodes`);
     const data = asRecord(payload);
     const eps = asArray(data?.data).map((x) => asRecord(x)).filter(Boolean);
-    const items = eps.map((ep) => episodeRef(titleId, ep));
-    return { items, state: "complete" };
+    const installments = eps.map((ep) => episodeRef(titleId, ep));
+    return { installments, state: "complete" };
   }
   function parseEpisodeNativeId(nativeId) {
     const parts = nativeId.split("/");

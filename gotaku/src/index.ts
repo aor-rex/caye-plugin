@@ -289,10 +289,12 @@ function episodeRef(titleId: string, ep: AnyRecord): AnyRecord {
   const number = num(ep.number) ?? 0
   const label = str(ep.label) || String(number || "")
   const name = str(ep.name) || `Episode ${label}`
+  const fullName = `${label}. ${name}`.replace(/^\.\s*/, name)
   return {
     ref: { providerId: PROVIDER_ID, type: "episode", nativeId: `${titleId}/${epId}/${number}` },
+    number,
+    name: fullName,
     kindId: "caye:video",
-    name: `${label}. ${name}`.replace(/^\.\s*/, name),
     artwork: str(ep.thumbnail_url) ? [{ role: "thumbnail", mediaType: "image", url: str(ep.thumbnail_url) }] : [],
     fields: {
       number,
@@ -306,12 +308,12 @@ function episodeRef(titleId: string, ep: AnyRecord): AnyRecord {
 
 export async function list(_context: Context, ref: any): Promise<any> {
   const titleId = cleanText(ref?.nativeId, 100)
-  if (!titleId) return { items: [], state: "complete" }
+  if (!titleId) return { installments: [], state: "complete" }
   const payload = await apiGetEncrypted(`/titles/${encodeURIComponent(titleId)}/episodes`)
   const data = asRecord(payload)
   const eps = asArray(data?.data).map((x) => asRecord(x)).filter(Boolean) as AnyRecord[]
-  const items = eps.map((ep) => episodeRef(titleId, ep))
-  return { items, state: "complete" }
+  const installments = eps.map((ep) => episodeRef(titleId, ep))
+  return { installments, state: "complete" }
 }
 
 function parseEpisodeNativeId(nativeId: string): { titleId: string; episodeId: string; number: number } {
