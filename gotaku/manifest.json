@@ -8,13 +8,16 @@
     "streaming"
   ],
   "publisher": "aor-rex",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "license": "MIT",
   "sdk": "^1.0.0",
   "backend": "backend.js",
   "sourceMap": "backend.js.map",
   "resourceClass": "ordinary",
   "dataVersion": 1,
+  "kinds": [
+    "caye:video"
+  ],
   "permissions": [
     "http:*"
   ],
@@ -41,5 +44,5 @@
       ]
     }
   ],
-  "releaseNotes": "Fix permissions format for Caye package validation; decrypt gotakuplay manifest for direct HLS (sub/dub/hsub)."
+  "releaseNotes": "Fix manifest: add top-level kinds for Caye package validation; HLS resolve (sub/dub/hsub)."
 }

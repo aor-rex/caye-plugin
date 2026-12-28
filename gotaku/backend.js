@@ -1,4 +1,4 @@
-/*! Gotaku v0.1.7 — MIT License */
+/*! Gotaku v0.1.8 — MIT License */
 "use strict";
 (() => {
   // src/index.ts
