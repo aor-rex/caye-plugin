@@ -23,12 +23,12 @@
     {
       "pluginId": "com.aorrex.torrentio",
       "name": "Torrentio",
-      "version": "0.1.1",
-      "url": "https://github.com/aor-rex/caye-plugin/releases/download/torrentio-v0.1.1/torrentio-0.1.1.caye.zip",
-      "digest": "c0129e33d36cadc2e4f602a4cd92957a64826807170fafd8c0573db78e3fd873",
+      "version": "0.1.2",
+      "url": "https://github.com/aor-rex/caye-plugin/releases/download/torrentio-v0.1.2/torrentio-0.1.2.caye.zip",
+      "digest": "44f76f0057a5f97323a1f5733a5ffd84f89f3a55b69d24704acc222a8b14ff7f",
       "publisher": "aor-rex",
       "sdk": "^1.0.0",
-      "notes": "Fixes empty results: improve TMDB title matching (v/vs), try multiple candidates, and add debug logging.",
+      "notes": "Fixes Caye runtime 403/unreachable on torrentio.strem.fun by sending browser User-Agent headers and logging HTTP failures.",
       "description": "Finds movie and TV torrents from Torrentio (torrentio.strem.fun).",
       "tags": [
         "movies",
