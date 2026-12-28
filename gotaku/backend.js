@@ -1,4 +1,4 @@
-/*! Gotaku v0.1.4 — undefined License */
+/*! Gotaku v0.1.5 — undefined License */
 "use strict";
 (() => {
   // src/index.ts
@@ -10,6 +10,8 @@
   var G8_2 = [205, 140, 255, 53, 176, 133, 53, 116, 80, 35, 157, 160, 253, 107, 67, 35, 12, 33, 196, 96, 177, 217, 234, 132, 104, 96, 208, 170, 130, 180, 227, 80];
   var KEY_MATERIAL = Uint8Array.from(G8_2, (b, i) => b ^ G8_1[i]);
   var INFO = new TextEncoder().encode("api-seal|v1");
+  var MANIFEST_KEY = new Uint8Array([69, 142, 84, 3, 196, 10, 115, 51, 39, 6, 223, 64, 97, 147, 221, 107, 4, 10, 46, 169, 122, 107, 181, 155, 82, 178, 148, 166, 16, 6, 230, 239]);
+  var MANIFEST_INFO = new TextEncoder().encode("manifest-resp|v1");
   function cleanText(value, max = 500) {
     if (typeof value !== "string") return "";
     const text = value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
@@ -26,22 +28,22 @@
     return typeof value === "number" && Number.isFinite(value) ? value : void 0;
   }
   function str(value) {
-    const s = cleanText(value, 2e3);
+    const s = cleanText(value, 4e3);
     return s || void 0;
   }
-  async function httpText(url) {
+  async function httpText(url, referer = SITE + "/") {
     const res = await caye.http({
       url,
       method: "GET",
       headers: {
         accept: "application/json, text/plain, */*",
         "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        referer: SITE + "/"
+        referer
       }
     });
     return { status: res.status, body: typeof res.body === "string" ? res.body : "", headers: res.headers || {} };
   }
-  async function httpBytes(url) {
+  async function httpBytes(url, referer = SITE + "/") {
     const res = await caye.http({
       url,
       method: "GET",
@@ -49,7 +51,7 @@
       headers: {
         accept: "*/*",
         "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        referer: SITE + "/"
+        referer
       }
     });
     const b64 = typeof res.body === "string" ? res.body : "";
@@ -110,6 +112,69 @@
     }
     const text = new TextDecoder().decode(bytes);
     return text ? JSON.parse(text) : null;
+  }
+  function b64urlEncode(bytes) {
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  }
+  function b64urlDecode(s) {
+    const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  async function decryptManifestResponse(nonce, bodyText) {
+    const imported = await crypto.subtle.importKey("raw", MANIFEST_KEY, "HKDF", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits(
+      { name: "HKDF", hash: "SHA-256", salt: nonce, info: MANIFEST_INFO },
+      imported,
+      256
+    );
+    const keyBytes = new Uint8Array(bits);
+    const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["decrypt"]);
+    const enc = b64urlDecode(bodyText.trim());
+    const iv = enc.subarray(0, 12);
+    const ct = enc.subarray(12);
+    const plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct));
+    return JSON.parse(new TextDecoder().decode(plain));
+  }
+  async function buildManifestToken(nonce, stamp) {
+    const payload = JSON.stringify({ nonce: b64urlEncode(nonce), stamp });
+    const key = await crypto.subtle.importKey("raw", MANIFEST_KEY, "AES-GCM", false, ["encrypt"]);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(payload)));
+    const packed = new Uint8Array(iv.length + ciphertext.length);
+    packed.set(iv);
+    packed.set(ciphertext, iv.length);
+    return b64urlEncode(packed);
+  }
+  function parseEmbedPage(html) {
+    const base = (html.match(/data-manifest-base="([^"]+)"/i) || [])[1];
+    const stamp = (html.match(/data-manifest-stamp="([^"]+)"/i) || [])[1];
+    if (!base || !stamp) return null;
+    return { base, stamp };
+  }
+  async function resolveEmbedManifest(embedUrl) {
+    try {
+      const { status, body } = await httpText(embedUrl, SITE + "/");
+      if (status < 200 || status >= 300 || !body) return null;
+      const meta = parseEmbedPage(body);
+      if (!meta) return null;
+      const nonce = crypto.getRandomValues(new Uint8Array(16));
+      const token = await buildManifestToken(nonce, meta.stamp);
+      const manifestUrl = `${meta.base}/${token}`;
+      const res = await httpText(manifestUrl, embedUrl);
+      if (res.status < 200 || res.status >= 300 || !res.body) return null;
+      return await decryptManifestResponse(nonce, res.body);
+    } catch (err) {
+      try {
+        await caye.log(`Gotaku: manifest resolve failed: ${err instanceof Error ? err.message : String(err)}`);
+      } catch {
+      }
+      return null;
+    }
   }
   function titleToRef(t) {
     const id = str(t.id) || "";
@@ -220,6 +285,30 @@
     const data = asRecord(asRecord(payload)?.data);
     const embedUrl = str(data?.url);
     if (!embedUrl) throw new Error("Gotaku: no embed url");
+    const manifest = await resolveEmbedManifest(embedUrl);
+    const streamUrl = str(manifest?.source);
+    if (streamUrl) {
+      const handle2 = await caye.http({
+        url: streamUrl,
+        method: "GET",
+        mode: "handle",
+        headers: {
+          "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          referer: embedUrl,
+          origin: "https://gotakuplay.nl"
+        }
+      });
+      return {
+        id: sourceId,
+        origin: "hls",
+        capabilities: ["video"],
+        handle: handle2,
+        metadata: {
+          title: str(manifest?.title),
+          expiresAt: num(manifest?.expiresAt)
+        }
+      };
+    }
     const handle = await caye.http({
       url: embedUrl,
       method: "GET",

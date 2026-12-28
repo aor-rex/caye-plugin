@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "com.aorrex.gotaku",
   "name": "Gotaku",
-  "version": "0.1.4",
-  "releaseNotes": "Update plugin icon to official Gotaku logo.",
+  "version": "0.1.5",
+  "releaseNotes": "Decrypt gotakuplay manifest and resolve direct HLS stream (sub/dub/hsub).",
   "description": "Stream anime from Gotaku (sub, dub, hsub).",
   "author": "Aor-Dev",
   "authorUrl": "https://github.com/aor-rex",
@@ -18,7 +18,9 @@
     "http:https://*.gotakuplay.nl",
     "http:https://*.clearmeadow26.space",
     "http:https://*.openbreeze97.space",
-    "http:https://*.brightmeadow78.space"
+    "http:https://*.brightmeadow78.space",
+    "http:https://*.brightstar56.space",
+    "http:https://*.goldenhill32.space"
   ],
   "providers": [
     {
