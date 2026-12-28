@@ -7,6 +7,8 @@
       "version": "0.1.6",
       "url": "https://github.com/aor-rex/caye-plugin/releases/download/gotaku-v0.1.6/gotaku-0.1.6.caye.zip",
       "digest": "f671f91e9e7a3469778f5be69b2b8a55c93f9392d1b09df04a895ace1005fecc",
+      "publisher": "aor-rex",
+      "sdk": "^1.0.0",
       "notes": "Fix manifest format for Caye compatibility; decrypt gotakuplay manifest for direct HLS (sub/dub/hsub).",
       "description": "Stream anime from Gotaku (sub, dub, hsub).",
       "tags": [],
