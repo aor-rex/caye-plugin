@@ -16,6 +16,8 @@ interface TorrentioStream {
   sources?: string[]
 }
 
+type MediaType = "movie" | "series"
+
 function cleanText(value: unknown, max = 500): string {
   if (typeof value !== "string") return ""
   const text = value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim()
@@ -121,33 +123,73 @@ function buildOptionsPath(config: Record<string, string>): string {
 }
 
 async function fetchJson(url: string): Promise<unknown> {
-  const res = await caye.http({ url, method: "GET", headers: { accept: "application/json" } })
-  if (res.status < 200 || res.status >= 300) return null
-  try { return JSON.parse(typeof res.body === "string" ? res.body : "") } catch { return null }
+  try {
+    const res = await caye.http({ url, method: "GET", headers: { accept: "application/json" } })
+    if (res.status < 200 || res.status >= 300) return null
+    const body = typeof res.body === "string" ? res.body : ""
+    if (!body) return null
+    return JSON.parse(body)
+  } catch {
+    return null
+  }
 }
 
-async function resolveImdbFromTmdbSearch(
+function normalizeTitle(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/\b(vs|versus|v)\.?\b/g, "vs")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+function titleScore(query: string, candidate: string): number {
+  const q = normalizeTitle(query)
+  const c = normalizeTitle(candidate)
+  if (!q || !c) return 0
+  if (c === q) return 100
+  if (c.includes(q) || q.includes(c)) return 80
+  const qTokens = q.split(" ").filter(Boolean)
+  const cTokens = new Set(c.split(" ").filter(Boolean))
+  let hit = 0
+  for (const t of qTokens) if (cTokens.has(t)) hit++
+  return qTokens.length > 0 ? (hit / qTokens.length) * 60 : 0
+}
+
+async function resolveImdbCandidates(
   text: string,
   hint: "movie" | "series" | "any",
   config: Record<string, string>,
-): Promise<{ imdb: string; type: "movie" | "series" } | null> {
+): Promise<Array<{ imdb: string; type: MediaType; score: number }>> {
   const apiKey = cleanText(config.tmdbApiKey, 200) || EMBEDDED_TMDB_KEY
-  if (!apiKey) return null
+  if (!apiKey) return []
   const types: Array<"movie" | "tv"> =
     hint === "movie" ? ["movie"] : hint === "series" ? ["tv"] : ["movie", "tv"]
+
+  const out: Array<{ imdb: string; type: MediaType; score: number }> = []
+  const seen = new Set<string>()
   for (const type of types) {
     const url = `${TMDB_API}/search/${type}?api_key=${encodeURIComponent(apiKey)}&query=${encodeURIComponent(text)}&include_adult=false&language=en-US&page=1`
     const data = asRecord(await fetchJson(url))
-    const results = Array.isArray(data?.results) ? data!.results : []
-    const first = asRecord(results[0])
-    const tmdbId = typeof first?.id === "number" ? first!.id : NaN
-    if (!Number.isFinite(tmdbId) || tmdbId <= 0) continue
-    const details = asRecord(await fetchJson(`${TMDB_API}/${type}/${tmdbId}?api_key=${encodeURIComponent(apiKey)}&append_to_response=external_ids`))
-    const ext = asRecord(details?.external_ids)
-    const imdb = cleanText(ext?.imdb_id, 20) || cleanText(details?.imdb_id, 20)
-    if (/^tt\d{5,10}$/i.test(imdb)) return { imdb: imdb.toLowerCase(), type: type === "movie" ? "movie" : "series" }
+    const results = Array.isArray(data?.results) ? data!.results.slice(0, 3) : []
+    for (const raw of results) {
+      const row = asRecord(raw)
+      const tmdbId = typeof row?.id === "number" ? row!.id : NaN
+      if (!Number.isFinite(tmdbId) || tmdbId <= 0) continue
+      const title = cleanText((row?.title ?? row?.name) as string, 200)
+      const score = titleScore(text, title) + (type === "movie" && hint === "any" ? 0 : 5)
+      const details = asRecord(await fetchJson(`${TMDB_API}/${type}/${tmdbId}?api_key=${encodeURIComponent(apiKey)}&append_to_response=external_ids`))
+      const ext = asRecord(details?.external_ids)
+      const imdb = cleanText(ext?.imdb_id, 20) || cleanText(details?.imdb_id, 20)
+      if (!/^tt\d{5,10}$/i.test(imdb)) continue
+      const key = imdb.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push({ imdb: key, type: type === "movie" ? "movie" : "series", score })
+    }
   }
-  return null
+  out.sort((a, b) => b.score - a.score)
+  return out.slice(0, 4)
 }
 
 function streamToOption(stream: TorrentioStream): DownloadOption | null {
@@ -176,59 +218,11 @@ function streamToOption(stream: TorrentioStream): DownloadOption | null {
   }
 }
 
-export async function find(context: Context, query: AcquisitionQuery | null | undefined): Promise<AcquisitionPage> {
-  const q = query ?? {}
-  const text = cleanText(q.text, 200)
-  if (!text) return { items: [], state: "complete" }
-
-  const config = getConfig(context)
+function filterStreams(streams: TorrentioStream[], q: AcquisitionQuery): DownloadOption[] {
   const limit = typeof q.limit === "number" && Number.isFinite(q.limit) ? Math.max(1, Math.min(200, Math.trunc(q.limit))) : 50
   const wantsBatch = q.batch === true
   const wantsSeason = typeof q.season === "number" && Number.isFinite(q.season) && Math.trunc(q.season) > 0
   const wantsEpisode = !wantsBatch && typeof q.number === "number" && Number.isFinite(q.number) && Math.trunc(q.number) > 0
-  const season = wantsSeason ? Math.trunc(q.season as number) : undefined
-  const episode = wantsEpisode ? Math.trunc(q.number as number) : undefined
-
-  const isSeriesHint = wantsBatch || wantsSeason || wantsEpisode
-  const hint: "movie" | "series" | "any" = isSeriesHint ? "series" : "any"
-
-  // Try to resolve TMDB->IMDb for better Torrentio results.
-  let imdbId: string | null = null
-  let resolvedType: "movie" | "series" = isSeriesHint ? "series" : "movie"
-  const imdbMatch = text.match(/\b(tt\d{5,10})\b/i)
-  if (imdbMatch) {
-    imdbId = imdbMatch[1].toLowerCase()
-  } else {
-    const clean = text.replace(/\bS\d{1,2}(E\d{1,3})?\b/ig, "").replace(/\b(19|20)\d{2}\b/g, " ").replace(/\s+/g, " ").trim()
-    const resolved = await resolveImdbFromTmdbSearch(clean || text, hint, config)
-    if (resolved) {
-      imdbId = resolved.imdb
-      resolvedType = resolved.type
-    }
-  }
-
-  const opts = buildOptionsPath(config)
-  let url = ""
-  if (imdbId) {
-    if (resolvedType === "movie" && !isSeriesHint) {
-      url = `${TORRENTIO_BASE}/${opts}stream/movie/${encodeURIComponent(imdbId)}.json`
-    } else if (season && episode) {
-      url = `${TORRENTIO_BASE}/${opts}stream/series/${encodeURIComponent(imdbId)}:${season}:${episode}.json`
-    } else if (season) {
-      url = `${TORRENTIO_BASE}/${opts}stream/series/${encodeURIComponent(imdbId)}:${season}:1.json`
-    } else {
-      // No explicit season/episode but treated as series; default to S01E01 search.
-      url = `${TORRENTIO_BASE}/${opts}stream/series/${encodeURIComponent(imdbId)}:1:1.json`
-    }
-  } else {
-    // No IMDB resolved; no stable Torrentio plain-text endpoint.
-    return { items: [], state: "complete" }
-  }
-
-  const data = asRecord(await fetchJson(url))
-  const streams = Array.isArray(data?.streams) ? (data!.streams as TorrentioStream[]) : []
-  if (streams.length === 0) return { items: [], state: "complete" }
-
   const items: DownloadOption[] = []
   const seen = new Set<string>()
   for (const s of streams) {
@@ -237,14 +231,85 @@ export async function find(context: Context, query: AcquisitionQuery | null | un
     if (q.resolution && !resolutionMatches(opt.resolution, q.resolution)) continue
     if (wantsBatch && !detectStreamBatch(s)) continue
     if (!wantsBatch && wantsEpisode && detectStreamBatch(s)) continue
+    // When asking for a season batch, allow season/pack results (best-effort).
+    void wantsSeason
     const key = (opt.infoHash || opt.id).toLowerCase()
     if (seen.has(key)) continue
     seen.add(key)
     items.push(opt)
     if (items.length >= limit) break
   }
+  return items
+}
 
-  return { items, state: "complete" }
+async function fetchStreamsForImdb(
+  imdbId: string,
+  mediaType: MediaType,
+  q: AcquisitionQuery,
+  config: Record<string, string>,
+): Promise<DownloadOption[]> {
+  const opts = buildOptionsPath(config)
+  const wantsSeason = typeof q.season === "number" && Number.isFinite(q.season) && Math.trunc(q.season) > 0
+  const wantsEpisode = !q.batch && typeof q.number === "number" && Number.isFinite(q.number) && Math.trunc(q.number) > 0
+  const season = wantsSeason ? Math.trunc(q.season as number) : undefined
+  const episode = wantsEpisode ? Math.trunc(q.number as number) : undefined
+
+  let url = ""
+  if (mediaType === "movie" && !wantsSeason && !wantsEpisode && !q.batch) {
+    url = `${TORRENTIO_BASE}/${opts}stream/movie/${encodeURIComponent(imdbId)}.json`
+  } else if (season && episode) {
+    url = `${TORRENTIO_BASE}/${opts}stream/series/${encodeURIComponent(imdbId)}:${season}:${episode}.json`
+  } else if (season) {
+    url = `${TORRENTIO_BASE}/${opts}stream/series/${encodeURIComponent(imdbId)}:${season}:1.json`
+  } else {
+    url = `${TORRENTIO_BASE}/${opts}stream/series/${encodeURIComponent(imdbId)}:1:1.json`
+  }
+
+  const data = asRecord(await fetchJson(url))
+  const streams = Array.isArray(data?.streams) ? (data!.streams as TorrentioStream[]) : []
+  return filterStreams(streams, q)
+}
+
+export async function find(context: Context, query: AcquisitionQuery | null | undefined): Promise<AcquisitionPage> {
+  const q = query ?? {}
+  const text = cleanText(q.text, 200)
+  if (!text) return { items: [], state: "complete" }
+
+  const config = getConfig(context)
+  const isSeriesHint = q.batch === true || (typeof q.season === "number" && q.season > 0) || (typeof q.number === "number" && q.number > 0)
+  const hint: "movie" | "series" | "any" = isSeriesHint ? "series" : "any"
+
+  // If text contains an IMDb id, use it directly.
+  const imdbMatch = text.match(/\b(tt\d{5,10})\b/i)
+  let candidates: Array<{ imdb: string; type: MediaType; score: number }> = []
+  if (imdbMatch) {
+    candidates = [{ imdb: imdbMatch[1].toLowerCase(), type: isSeriesHint ? "series" : "movie", score: 100 }]
+  } else {
+    const clean = text.replace(/\bS\d{1,2}(E\d{1,3})?\b/ig, "").replace(/\b(19|20)\d{2}\b/g, " ").replace(/\s+/g, " ").trim()
+    candidates = await resolveImdbCandidates(clean || text, hint, config)
+  }
+
+  try {
+    await caye.log(`Torrentio: query=${JSON.stringify(text).slice(0, 120)} candidates=${candidates.length}`)
+  } catch {}
+
+  for (const c of candidates) {
+    const items = await fetchStreamsForImdb(c.imdb, c.type, q, config)
+    if (items.length > 0) {
+      try { await caye.log(`Torrentio: ${c.type} ${c.imdb} -> ${items.length} results`) } catch {}
+      return { items, state: "complete" }
+    }
+  }
+
+  // If ambiguous and movie candidates returned nothing, try the opposite type for the best candidate.
+  if (!isSeriesHint && candidates.length > 0) {
+    const first = candidates[0]
+    const altType: MediaType = first.type === "movie" ? "series" : "movie"
+    const items = await fetchStreamsForImdb(first.imdb, altType, q, config)
+    if (items.length > 0) return { items, state: "complete" }
+  }
+
+  return { items: [], state: "complete" }
 }
 
 caye.register(PROVIDER_ID, {

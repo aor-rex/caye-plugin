@@ -8,7 +8,7 @@
     "shows"
   ],
   "publisher": "aor-rex",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
   "sdk": "^1.0.0",
   "backend": "backend.js",
@@ -100,5 +100,5 @@
       "hint": "Optional. Used for title-based TMDB/IMDb fallback when text search needs it."
     }
   ],
-  "releaseNotes": "Initial Caye release: Torrentio acquisition provider (magnets only) ported from Seanime extension, with TMDB title-to-IMDb fallback."
+  "releaseNotes": "Fixes empty results: improve TMDB title matching (v/vs), try multiple candidates, and add debug logging."
 }
