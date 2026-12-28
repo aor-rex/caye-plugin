@@ -1,16 +1,20 @@
 {
-  "manifestVersion": 2,
   "id": "com.aorrex.gotaku",
   "name": "Gotaku",
-  "version": "0.1.5",
-  "releaseNotes": "Decrypt gotakuplay manifest and resolve direct HLS stream (sub/dub/hsub).",
-  "description": "Stream anime from Gotaku (sub, dub, hsub).",
-  "author": "Aor-Dev",
-  "authorUrl": "https://github.com/aor-rex",
   "icon": "assets/icon.png",
-  "entry": {
-    "backend": "backend.js"
-  },
+  "description": "Stream anime from Gotaku (sub, dub, hsub).",
+  "tags": [
+    "anime",
+    "streaming"
+  ],
+  "publisher": "aor-rex",
+  "version": "0.1.6",
+  "license": "MIT",
+  "sdk": "^1.0.0",
+  "backend": "backend.js",
+  "sourceMap": "backend.js.map",
+  "resourceClass": "ordinary",
+  "dataVersion": 1,
   "permissions": [
     "http:https://gotaku.to",
     "http:https://*.gotaku.to",
@@ -45,5 +49,5 @@
       ]
     }
   ],
-  "sourceMap": "backend.js.map"
+  "releaseNotes": "Fix manifest format for Caye compatibility; decrypt gotakuplay manifest for direct HLS (sub/dub/hsub)."
 }
