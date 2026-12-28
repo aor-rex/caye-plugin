@@ -4,10 +4,10 @@
     {
       "pluginId": "com.aorrex.gotaku",
       "name": "Gotaku",
-      "version": "0.1.3",
-      "url": "https://github.com/aor-rex/caye-plugin/releases/download/gotaku-v0.1.3/gotaku-0.1.3.caye.zip",
-      "digest": "6143884fa5d3c76225d5e066db038bb5a1bf043e63a1313a50f4f12b622718fe",
-      "notes": "Initial release: search, list episodes, and resolve Gotaku streams (sub/dub/hsub).",
+      "version": "0.1.4",
+      "url": "https://github.com/aor-rex/caye-plugin/releases/download/gotaku-v0.1.4/gotaku-0.1.4.caye.zip",
+      "digest": "069bc44f0facfb7248b528a819c2fd9b5b73c4f1cd09f7237c9701addd9267ed",
+      "notes": "Update plugin icon to official Gotaku logo.",
       "description": "Stream anime from Gotaku (sub, dub, hsub).",
       "tags": [],
       "capabilities": [
