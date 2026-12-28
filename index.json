@@ -4,12 +4,12 @@
     {
       "pluginId": "com.aorrex.gotaku",
       "name": "Gotaku",
-      "version": "0.1.7",
-      "url": "https://github.com/aor-rex/caye-plugin/releases/download/gotaku-v0.1.7/gotaku-0.1.7.caye.zip",
-      "digest": "14a32db0219d4f3738475a25cf14e38868fe2a7ff2373e0853af452cc00b5e77",
+      "version": "0.1.8",
+      "url": "https://github.com/aor-rex/caye-plugin/releases/download/gotaku-v0.1.8/gotaku-0.1.8.caye.zip",
+      "digest": "1da1638e01ef1b8f2ecd7da4cff79779cb8c190925796e312471fb800fd04bce",
       "publisher": "aor-rex",
       "sdk": "^1.0.0",
-      "notes": "Fix permissions format for Caye package validation; decrypt gotakuplay manifest for direct HLS (sub/dub/hsub).",
+      "notes": "Fix manifest: add top-level kinds for Caye package validation; HLS resolve (sub/dub/hsub).",
       "description": "Stream anime from Gotaku (sub, dub, hsub).",
       "tags": [
         "anime",
