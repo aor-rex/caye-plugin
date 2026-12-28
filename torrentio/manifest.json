@@ -1,0 +1,104 @@
+{
+  "id": "com.aorrex.torrentio",
+  "name": "Torrentio",
+  "icon": "assets/icon.png",
+  "description": "Finds movie and TV torrents from Torrentio (torrentio.strem.fun).",
+  "tags": [
+    "movies",
+    "shows"
+  ],
+  "publisher": "aor-rex",
+  "version": "0.1.0",
+  "license": "MIT",
+  "sdk": "^1.0.0",
+  "backend": "backend.js",
+  "sourceMap": "backend.js.map",
+  "resourceClass": "ordinary",
+  "dataVersion": 1,
+  "permissions": [
+    "http:https://torrentio.strem.fun",
+    "http:https://api.themoviedb.org"
+  ],
+  "providers": [
+    {
+      "id": "com.aorrex.torrentio:acquisition",
+      "name": "Torrentio",
+      "methods": [
+        "acquisition.find"
+      ],
+      "kinds": [
+        "caye:video",
+        "caye:container"
+      ],
+      "connectionScopes": [
+        "server",
+        "personal"
+      ],
+      "smartFilters": [
+        "text",
+        "installment",
+        "batch",
+        "resolution",
+        "best"
+      ]
+    }
+  ],
+  "kinds": [],
+  "connectionFields": [
+    {
+      "id": "sort",
+      "label": "Sorting",
+      "kind": "text",
+      "required": false,
+      "default": "quality",
+      "scope": "personal",
+      "hint": "quality, qualitysize, seeders, or size."
+    },
+    {
+      "id": "limit",
+      "label": "Max results per quality",
+      "kind": "text",
+      "required": false,
+      "default": "",
+      "scope": "personal",
+      "hint": "1-999. Empty = all results."
+    },
+    {
+      "id": "language",
+      "label": "Priority language",
+      "kind": "text",
+      "required": false,
+      "default": "",
+      "scope": "personal",
+      "hint": "Comma separated, e.g. japanese, english, latino."
+    },
+    {
+      "id": "qualityExclude",
+      "label": "Exclude resolutions",
+      "kind": "text",
+      "required": false,
+      "default": "",
+      "scope": "personal",
+      "hint": "Comma separated: 4k,1080p,720p,480p,other,scr,cam,unknown."
+    },
+    {
+      "id": "providers",
+      "label": "Providers",
+      "kind": "text",
+      "required": false,
+      "default": "",
+      "scope": "personal",
+      "hint": "Comma separated Torrentio providers (empty = all)."
+    },
+    {
+      "id": "tmdbApiKey",
+      "label": "TMDB API key (optional)",
+      "kind": "text",
+      "required": false,
+      "default": "",
+      "scope": "personal",
+      "hint": "Optional. Used for title-based TMDB/IMDb fallback when text search needs it."
+    }
+  ],
+  "releaseNotes": "Initial Caye release: Torrentio acquisition provider (magnets only) ported from Seanime extension, with TMDB title-to-IMDb fallback."
+}

@@ -1,0 +1,47 @@
+{
+  "id": "com.aorrex.tpbv2",
+  "name": "TPB v2",
+  "icon": "assets/icon.png",
+  "description": "Finds movie and TV torrents from The Pirate Bay (apibay.org).",
+  "tags": [
+    "movies",
+    "shows"
+  ],
+  "publisher": "aor-rex",
+  "version": "0.1.0",
+  "license": "MIT",
+  "sdk": "^1.0.0",
+  "backend": "backend.js",
+  "sourceMap": "backend.js.map",
+  "resourceClass": "ordinary",
+  "dataVersion": 1,
+  "permissions": [
+    "http:https://apibay.org"
+  ],
+  "providers": [
+    {
+      "id": "com.aorrex.tpbv2:acquisition",
+      "name": "TPB v2",
+      "methods": [
+        "acquisition.find"
+      ],
+      "kinds": [
+        "caye:video",
+        "caye:container"
+      ],
+      "connectionScopes": [
+        "server",
+        "personal"
+      ],
+      "smartFilters": [
+        "text",
+        "installment",
+        "batch",
+        "resolution"
+      ]
+    }
+  ],
+  "kinds": [],
+  "connectionFields": [],
+  "releaseNotes": "Initial Caye release: TPB v2 acquisition provider (apibay.org) ported from Seanime extension."
+}

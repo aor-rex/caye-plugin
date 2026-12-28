@@ -1,0 +1,20 @@
+{
+  "name": "torrentio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Caye acquisition plugin that finds torrents from Torrentio.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "node --test tests/*.test.ts",
+    "check": "npm run build && npm run typecheck && npm test",
+    "pack": "node scripts/pack.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  }
+}
