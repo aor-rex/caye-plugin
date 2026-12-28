@@ -1,0 +1,5 @@
+node_modules/
+dist/
+*.log
+.caye-state.json
+.DS_Store

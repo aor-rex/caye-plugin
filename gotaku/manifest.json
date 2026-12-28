@@ -1,0 +1,46 @@
+{
+  "manifestVersion": 2,
+  "id": "com.aorrex.gotaku",
+  "name": "Gotaku",
+  "version": "0.1.0",
+  "releaseNotes": "Initial release: search, list episodes, and resolve Gotaku streams (sub/dub/hsub).",
+  "description": "Stream anime from Gotaku (sub, dub, hsub).",
+  "author": "Aor-Dev",
+  "authorUrl": "https://github.com/aor-rex",
+  "icon": "assets/icon.png",
+  "entry": {
+    "backend": "backend.js"
+  },
+  "permissions": [
+    "http:https://gotaku.to",
+    "http:https://*.gotaku.to",
+    "http:https://gotakuplay.nl",
+    "http:https://*.gotakuplay.nl",
+    "http:https://*.clearmeadow26.space",
+    "http:https://*.openbreeze97.space",
+    "http:https://*.brightmeadow78.space"
+  ],
+  "providers": [
+    {
+      "id": "com.aorrex.gotaku:source",
+      "name": "Gotaku",
+      "methods": [
+        "source.search",
+        "source.read",
+        "source.list",
+        "source.find",
+        "source.resolve"
+      ],
+      "kinds": [
+        "caye:video"
+      ],
+      "capabilities": [
+        "video"
+      ],
+      "connectionScopes": [
+        "server",
+        "personal"
+      ]
+    }
+  ]
+}

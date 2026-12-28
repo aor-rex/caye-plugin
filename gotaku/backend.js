@@ -1,0 +1,243 @@
+/*! Gotaku v0.1.0 — undefined License */
+"use strict";
+(() => {
+  // src/index.ts
+  var PROVIDER_ID = "com.aorrex.gotaku:source";
+  var API = "https://gotaku.to/api/v1";
+  var SITE = "https://gotaku.to";
+  var K = 11;
+  var G8_1 = [56, 128, 218, 248, 116, 126, 162, 56, 192, 137, 83, 214, 121, 83, 205, 121, 104, 115, 213, 119, 54, 162, 65, 14, 92, 77, 47, 165, 180, 36, 202, 87];
+  var G8_2 = [205, 140, 255, 53, 176, 133, 53, 116, 80, 35, 157, 160, 253, 107, 67, 35, 12, 33, 196, 96, 177, 217, 234, 132, 104, 96, 208, 170, 130, 180, 227, 80];
+  var KEY_MATERIAL = Uint8Array.from(G8_2, (b, i) => b ^ G8_1[i]);
+  var INFO = new TextEncoder().encode("api-seal|v1");
+  function cleanText(value, max = 500) {
+    if (typeof value !== "string") return "";
+    const text = value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+    return text.length > max ? text.slice(0, max).trim() : text;
+  }
+  function asRecord(value) {
+    if (typeof value === "object" && value !== null && !Array.isArray(value)) return value;
+    return null;
+  }
+  function asArray(value) {
+    return Array.isArray(value) ? value : [];
+  }
+  function num(value) {
+    return typeof value === "number" && Number.isFinite(value) ? value : void 0;
+  }
+  function str(value) {
+    const s = cleanText(value, 2e3);
+    return s || void 0;
+  }
+  async function httpText(url) {
+    const res = await caye.http({
+      url,
+      method: "GET",
+      headers: {
+        accept: "application/json, text/plain, */*",
+        "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        referer: SITE + "/"
+      }
+    });
+    return { status: res.status, body: typeof res.body === "string" ? res.body : "", headers: res.headers || {} };
+  }
+  async function httpBytes(url) {
+    const res = await caye.http({
+      url,
+      method: "GET",
+      encoding: "base64",
+      headers: {
+        accept: "*/*",
+        "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        referer: SITE + "/"
+      }
+    });
+    const b64 = typeof res.body === "string" ? res.body : "";
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const ct = String((res.headers || {})["content-type"] || (res.headers || {})["Content-Type"] || "").toLowerCase();
+    return { status: res.status, bytes, contentType: ct };
+  }
+  var cachedKey = null;
+  async function getKey() {
+    if (cachedKey) return cachedKey;
+    const imported = await crypto.subtle.importKey("raw", KEY_MATERIAL, "HKDF", false, ["deriveKey"]);
+    cachedKey = await crypto.subtle.deriveKey(
+      { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info: INFO },
+      imported,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["decrypt"]
+    );
+    return cachedKey;
+  }
+  async function inflateDeflate(data) {
+    try {
+      if (caye?.compress?.decompress) {
+        const out = caye.compress.decompress("deflate", data);
+        if (out instanceof Uint8Array) return out;
+        if (out instanceof ArrayBuffer) return new Uint8Array(out);
+      }
+    } catch {
+    }
+    const ds = new DecompressionStream("deflate");
+    const stream = new Blob([data]).stream().pipeThrough(ds);
+    const ab = await new Response(stream).arrayBuffer();
+    return new Uint8Array(ab);
+  }
+  async function decryptPayload(buf) {
+    if (buf.length <= 29 || buf[0] !== K) throw new Error("Gotaku: sealed payload invalid");
+    const key = await getKey();
+    const iv = buf.slice(1, 13);
+    const ct = buf.slice(13);
+    const decrypted = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct));
+    const inflated = await inflateDeflate(decrypted);
+    const text = new TextDecoder().decode(inflated);
+    return JSON.parse(text);
+  }
+  async function apiGetJson(path) {
+    const { status, body } = await httpText(`${API}${path}`);
+    if (status < 200 || status >= 300) throw new Error(`Gotaku: http ${status}`);
+    return body ? JSON.parse(body) : null;
+  }
+  async function apiGetEncrypted(path) {
+    const url = `${API}${path}${path.includes("?") ? "&" : "?"}k=${K}`;
+    const { status, bytes, contentType } = await httpBytes(url);
+    if (status < 200 || status >= 300) throw new Error(`Gotaku: http ${status}`);
+    if (contentType.includes("application/octet-stream") || bytes.length > 0 && bytes[0] === K) {
+      return decryptPayload(bytes);
+    }
+    const text = new TextDecoder().decode(bytes);
+    return text ? JSON.parse(text) : null;
+  }
+  function titleToRef(t) {
+    const id = str(t.id) || "";
+    const name = str(t.name) || str(t.name_romaji) || "Unknown";
+    const episodes = asRecord(t.episodes);
+    const latestSub = num(episodes?.latest_sub);
+    const latestDub = num(episodes?.latest_dub);
+    const total = num(episodes?.total);
+    const poster = str(t.poster_url);
+    const banner = str(t.banner_url) || str(t.backdrop_url);
+    return {
+      ref: { providerId: PROVIDER_ID, type: "series", nativeId: id },
+      kindId: "caye:video",
+      name,
+      summary: str(t.synopsis),
+      artwork: [
+        ...poster ? [{ role: "cover", mediaType: "image", url: poster }] : [],
+        ...banner ? [{ role: "banner", mediaType: "image", url: banner }] : []
+      ],
+      fields: {
+        ...str(t.format) ? { format: str(t.format) } : {},
+        ...num(t.year) ? { year: num(t.year) } : {},
+        ...str(t.status) ? { status: str(t.status) } : {},
+        ...num(t.score) ? { score: num(t.score) } : {},
+        ...latestSub !== void 0 ? { latestSub } : {},
+        ...latestDub !== void 0 ? { latestDub } : {},
+        ...total !== void 0 ? { episodes: total } : {}
+      }
+    };
+  }
+  async function search(_context, query) {
+    const q = cleanText(query?.q ?? query?.text ?? "", 200);
+    if (!q) return { items: [], state: "complete" };
+    const limit = typeof query?.limit === "number" && query.limit > 0 ? Math.min(50, Math.trunc(query.limit)) : 20;
+    const data = asRecord(await apiGetJson(`/titles?q=${encodeURIComponent(q)}&limit=${limit}`));
+    const items = asArray(data?.data).map((x) => asRecord(x)).filter(Boolean).map((t) => titleToRef(t));
+    return { items, state: "complete" };
+  }
+  async function read(_context, ref) {
+    const id = cleanText(ref?.nativeId, 100);
+    if (!id) throw new Error("Gotaku: missing title id");
+    const data = asRecord(await apiGetJson(`/titles/${encodeURIComponent(id)}`));
+    const inner = asRecord(data?.data);
+    const title = asRecord(inner?.title) || inner;
+    if (!title) throw new Error("Gotaku: title not found");
+    return titleToRef(title);
+  }
+  function episodeRef(titleId, ep) {
+    const epId = str(ep.id) || "";
+    const number = num(ep.number) ?? 0;
+    const label = str(ep.label) || String(number || "");
+    const name = str(ep.name) || `Episode ${label}`;
+    return {
+      ref: { providerId: PROVIDER_ID, type: "episode", nativeId: `${titleId}/${epId}/${number}` },
+      kindId: "caye:video",
+      name: `${label}. ${name}`.replace(/^\.\s*/, name),
+      artwork: str(ep.thumbnail_url) ? [{ role: "thumbnail", mediaType: "image", url: str(ep.thumbnail_url) }] : [],
+      fields: {
+        number,
+        ...str(ep.aired_at) ? { airedAt: str(ep.aired_at) } : {},
+        ...ep.is_filler === true ? { filler: true } : {},
+        sub: ep.sub === true,
+        dub: ep.dub === true
+      }
+    };
+  }
+  async function list(_context, ref) {
+    const titleId = cleanText(ref?.nativeId, 100);
+    if (!titleId) return { items: [], state: "complete" };
+    const payload = await apiGetEncrypted(`/titles/${encodeURIComponent(titleId)}/episodes`);
+    const data = asRecord(payload);
+    const eps = asArray(data?.data).map((x) => asRecord(x)).filter(Boolean);
+    const items = eps.map((ep) => episodeRef(titleId, ep));
+    return { items, state: "complete" };
+  }
+  function parseEpisodeNativeId(nativeId) {
+    const parts = nativeId.split("/");
+    const titleId = parts[0] || "";
+    const episodeId = parts[1] || "";
+    const number = Number(parts[2] || "0") || 0;
+    return { titleId, episodeId, number };
+  }
+  async function find(_context, ref) {
+    const nativeId = cleanText(ref?.nativeId, 200);
+    const { titleId, episodeId, number } = parseEpisodeNativeId(nativeId);
+    if (!episodeId) return { items: [], state: "complete" };
+    const modes = [
+      { id: "sub", label: "Sub" },
+      { id: "hard_sub", label: "Hardsub" },
+      { id: "dub", label: "Dub" }
+    ];
+    const items = modes.map((m) => ({
+      id: m.id,
+      origin: "http",
+      capabilities: ["video"],
+      metadata: { label: m.label, mode: m.id, titleId, episodeId, number }
+    }));
+    return { items, state: "complete" };
+  }
+  async function resolve(_context, input) {
+    const ref = asRecord(input?.ref) || {};
+    const nativeId = cleanText(ref.nativeId, 200);
+    const sourceId = cleanText(input?.sourceId, 50) || "sub";
+    const { episodeId } = parseEpisodeNativeId(nativeId);
+    if (!episodeId) throw new Error("Gotaku: missing episode id");
+    const type = sourceId === "dub" ? "dub" : sourceId === "hard_sub" ? "hard_sub" : "sub";
+    const payload = await apiGetEncrypted(`/episodes/${encodeURIComponent(episodeId)}/embed?type=${encodeURIComponent(type)}`);
+    const data = asRecord(asRecord(payload)?.data);
+    const embedUrl = str(data?.url);
+    if (!embedUrl) throw new Error("Gotaku: no embed url");
+    const handle = await caye.http({
+      url: embedUrl,
+      method: "GET",
+      mode: "handle",
+      headers: {
+        "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        referer: SITE + "/"
+      }
+    });
+    return {
+      id: sourceId,
+      origin: "http",
+      capabilities: ["video"],
+      handle
+    };
+  }
+  caye.register(PROVIDER_ID, {
+    source: { search, read, list, find, resolve }
+  });
+})();
+//# sourceMappingURL=backend.js.map
