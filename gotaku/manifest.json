@@ -8,7 +8,7 @@
     "streaming"
   ],
   "publisher": "aor-rex",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "license": "MIT",
   "sdk": "^1.0.0",
   "backend": "backend.js",
@@ -16,15 +16,7 @@
   "resourceClass": "ordinary",
   "dataVersion": 1,
   "permissions": [
-    "http:https://gotaku.to",
-    "http:https://*.gotaku.to",
-    "http:https://gotakuplay.nl",
-    "http:https://*.gotakuplay.nl",
-    "http:https://*.clearmeadow26.space",
-    "http:https://*.openbreeze97.space",
-    "http:https://*.brightmeadow78.space",
-    "http:https://*.brightstar56.space",
-    "http:https://*.goldenhill32.space"
+    "http:*"
   ],
   "providers": [
     {
@@ -49,5 +41,5 @@
       ]
     }
   ],
-  "releaseNotes": "Fix manifest format for Caye compatibility; decrypt gotakuplay manifest for direct HLS (sub/dub/hsub)."
+  "releaseNotes": "Fix permissions format for Caye package validation; decrypt gotakuplay manifest for direct HLS (sub/dub/hsub)."
 }
