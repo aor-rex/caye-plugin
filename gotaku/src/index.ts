@@ -65,40 +65,70 @@ async function httpBytes(url: string, referer = SITE + "/"): Promise<{status:num
   return { status: res.status, bytes, contentType: ct }
 }
 
-let cachedKey: CryptoKey | null = null
-async function getKey(): Promise<CryptoKey> {
-  if (cachedKey) return cachedKey
+let cachedAesKey: Uint8Array | null = null
+function getAesKey(): Uint8Array {
+  if (cachedAesKey) return cachedAesKey
+  const cc = (globalThis as any).caye?.crypto
+  if (cc?.deriveKey) {
+    cachedAesKey = cc.deriveKey({
+      algorithm: "hkdf",
+      secret: KEY_MATERIAL,
+      salt: new Uint8Array(),
+      info: INFO,
+      hash: "sha256",
+      length: 32,
+    })
+    return cachedAesKey as Uint8Array
+  }
+  throw new Error("Gotaku: no crypto available")
+}
+
+async function getAesKeyWebCrypto(): Promise<CryptoKey> {
   const imported = await crypto.subtle.importKey("raw", KEY_MATERIAL, "HKDF", false, ["deriveKey"])
-  cachedKey = await crypto.subtle.deriveKey(
+  return crypto.subtle.deriveKey(
     { name: "HKDF", hash: "SHA-256", salt: new Uint8Array() as any, info: INFO as any },
     imported,
     { name: "AES-GCM", length: 256 },
     false,
     ["decrypt"],
   )
-  return cachedKey
 }
 
 async function inflateDeflate(data: Uint8Array): Promise<Uint8Array> {
-  try {
-    if (caye?.compress?.decompress) {
-      const out = caye.compress.decompress("deflate", data)
-      if (out instanceof Uint8Array) return out
-      if (out instanceof ArrayBuffer) return new Uint8Array(out)
+  const comp = (globalThis as any).caye?.compress
+  if (comp?.decompress) {
+    for (const fmt of ["deflate", "zlib", "gzip"]) {
+      try {
+        const out = comp.decompress(fmt, data)
+        if (out instanceof Uint8Array) return out
+        if (out instanceof ArrayBuffer) return new Uint8Array(out)
+        if (ArrayBuffer.isView(out)) return new Uint8Array((out as any).buffer, (out as any).byteOffset, (out as any).byteLength)
+        if (out && typeof out === "object" && (out as any).bytes instanceof Uint8Array) return (out as any).bytes
+      } catch {}
     }
-  } catch {}
-  const ds = new DecompressionStream("deflate")
-  const stream = new Blob([data as any]).stream().pipeThrough(ds)
-  const ab = await new Response(stream).arrayBuffer()
-  return new Uint8Array(ab)
+  }
+  if (typeof DecompressionStream !== "undefined") {
+    const ds = new DecompressionStream("deflate")
+    const stream = new Blob([data as any]).stream().pipeThrough(ds)
+    const ab = await new Response(stream).arrayBuffer()
+    return new Uint8Array(ab)
+  }
+  throw new Error("Gotaku: no deflate decompressor available")
 }
 
 async function decryptPayload(buf: Uint8Array): Promise<unknown> {
   if (buf.length <= 29 || buf[0] !== K) throw new Error("Gotaku: sealed payload invalid")
-  const key = await getKey()
   const iv = buf.slice(1, 13)
   const ct = buf.slice(13)
-  const decrypted = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv as any }, key, ct as any))
+  let decrypted: Uint8Array
+  const cc = (globalThis as any).caye?.crypto
+  if (cc?.decrypt) {
+    const key = getAesKey()
+    decrypted = cc.decrypt({ algorithm: "aes-gcm", key, data: ct, iv })
+  } else {
+    const key = await getAesKeyWebCrypto()
+    decrypted = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv as any }, key, ct as any))
+  }
   const inflated = await inflateDeflate(decrypted)
   const text = new TextDecoder().decode(inflated)
   return JSON.parse(text)
@@ -135,28 +165,45 @@ function b64urlDecode(s: string): Uint8Array {
 }
 
 async function decryptManifestResponse(nonce: Uint8Array, bodyText: string): Promise<any> {
-  // G6: HKDF deriveBits -> 32 bytes AES-GCM key
-  const imported = await crypto.subtle.importKey("raw", MANIFEST_KEY, "HKDF", false, ["deriveBits"])
-  const bits = await crypto.subtle.deriveBits(
-    { name: "HKDF", hash: "SHA-256", salt: nonce as any, info: MANIFEST_INFO as any },
-    imported,
-    256,
-  )
-  const keyBytes = new Uint8Array(bits)
-  const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["decrypt"])
   const enc = b64urlDecode(bodyText.trim())
   const iv = enc.subarray(0, 12)
   const ct = enc.subarray(12)
-  const plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv as any }, key, ct as any))
+  const cc = (globalThis as any).caye?.crypto
+  let plain: Uint8Array
+  if (cc?.deriveKey && cc?.decrypt) {
+    const keyBytes = cc.deriveKey({
+      algorithm: "hkdf",
+      secret: MANIFEST_KEY,
+      salt: nonce,
+      info: MANIFEST_INFO,
+      hash: "sha256",
+      length: 32,
+    })
+    plain = cc.decrypt({ algorithm: "aes-gcm", key: keyBytes, data: ct, iv })
+  } else {
+    const imported = await crypto.subtle.importKey("raw", MANIFEST_KEY, "HKDF", false, ["deriveBits"])
+    const bits = await crypto.subtle.deriveBits(
+      { name: "HKDF", hash: "SHA-256", salt: nonce as any, info: MANIFEST_INFO as any },
+      imported,
+      256,
+    )
+    const key = await crypto.subtle.importKey("raw", new Uint8Array(bits), "AES-GCM", false, ["decrypt"])
+    plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv as any }, key, ct as any))
+  }
   return JSON.parse(new TextDecoder().decode(plain))
 }
 
 async function buildManifestToken(nonce: Uint8Array, stamp: string): Promise<string> {
-  // D7 payload
   const payload = JSON.stringify({ nonce: b64urlEncode(nonce), stamp })
-  const key = await crypto.subtle.importKey("raw", MANIFEST_KEY, "AES-GCM", false, ["encrypt"])
   const iv = crypto.getRandomValues(new Uint8Array(12))
-  const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv as any }, key, new TextEncoder().encode(payload) as any))
+  const cc = (globalThis as any).caye?.crypto
+  let ciphertext: Uint8Array
+  if (cc?.encrypt) {
+    ciphertext = cc.encrypt({ algorithm: "aes-gcm", key: MANIFEST_KEY, data: new TextEncoder().encode(payload), iv })
+  } else {
+    const key = await crypto.subtle.importKey("raw", MANIFEST_KEY, "AES-GCM", false, ["encrypt"])
+    ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv as any }, key, new TextEncoder().encode(payload) as any))
+  }
   const packed = new Uint8Array(iv.length + ciphertext.length)
   packed.set(iv)
   packed.set(ciphertext, iv.length)
@@ -285,10 +332,14 @@ export async function find(_context: Context, ref: any): Promise<any> {
     { id: "hard_sub", label: "Hardsub" },
     { id: "dub", label: "Dub" },
   ]
+  const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString()
   const items = modes.map((m) => ({
     id: m.id,
     origin: "http",
     capabilities: ["video"],
+    expiresAt,
+    tracks: [{ id: "auto", type: "video", language: "und", role: "main", label: "Video" }],
+    ranges: [],
     metadata: { label: m.label, mode: m.id, titleId, episodeId, number },
   }))
   return { items, state: "complete" }
@@ -321,10 +372,14 @@ export async function resolve(_context: Context, input: any): Promise<any> {
         origin: "https://gotakuplay.nl",
       },
     })
+    const handleExp = (handle && typeof handle === "object" && (handle as any).expiresAt) ? String((handle as any).expiresAt) : new Date(Date.now() + 30 * 60 * 1000).toISOString()
     return {
       id: sourceId,
       origin: "hls",
       capabilities: ["video"],
+      expiresAt: handleExp,
+      tracks: [{ id: "auto", type: "video", language: "und", role: "main", label: "Video" }],
+      ranges: [],
       handle,
       metadata: {
         title: str(manifest?.title),
@@ -343,10 +398,14 @@ export async function resolve(_context: Context, input: any): Promise<any> {
       referer: SITE + "/",
     },
   })
+  const handleExp = (handle && typeof handle === "object" && (handle as any).expiresAt) ? String((handle as any).expiresAt) : new Date(Date.now() + 30 * 60 * 1000).toISOString()
   return {
     id: sourceId,
     origin: "http",
     capabilities: ["video"],
+    expiresAt: handleExp,
+    tracks: [{ id: "auto", type: "video", language: "und", role: "main", label: "Video" }],
+    ranges: [],
     handle,
   }
 }
