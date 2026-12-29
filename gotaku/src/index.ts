@@ -341,7 +341,7 @@ export async function find(_context: Context, ref: any): Promise<any> {
     origin: "hls",
     capabilities: ["video"],
     expiresAt,
-    tracks: [{ id: "auto", type: "video", language: "und", role: "main", label: "Video" }],
+    tracks: [{ id: "auto", kind: "video", language: "und", role: "main", label: "Video" }],
     ranges: [],
     metadata: { label: m.label, mode: m.id, titleId, episodeId, number },
   }))
@@ -381,7 +381,7 @@ export async function resolve(_context: Context, input: any): Promise<any> {
       origin: "hls",
       capabilities: ["video"],
       expiresAt: handleExp,
-      tracks: [{ id: "auto", type: "video", language: "und", role: "main", label: "Video" }],
+      tracks: [{ id: "auto", kind: "video", language: "und", role: "main", label: "Video" }],
       ranges: [],
       handle,
       metadata: {
@@ -407,7 +407,7 @@ export async function resolve(_context: Context, input: any): Promise<any> {
     origin: "http",
     capabilities: ["video"],
     expiresAt: handleExp,
-    tracks: [{ id: "auto", type: "video", language: "und", role: "main", label: "Video" }],
+    tracks: [{ id: "auto", kind: "video", language: "und", role: "main", label: "Video" }],
     ranges: [],
     handle,
   }

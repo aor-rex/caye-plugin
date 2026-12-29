@@ -17,3 +17,14 @@ test("search returns empty for blank query", async () => {
   const res = await mod.search({}, { q: "  " })
   assert.deepEqual(res, { items: [], state: "complete" })
 })
+
+test("find returns Caye source tracks with kind", async () => {
+  const res = await mod.find({}, { nativeId: "a5c0j6/pzcaix/1" })
+  assert.equal(res.items.length, 3)
+  for (const item of res.items) {
+    assert.equal(item.origin, "hls")
+    assert.deepEqual(item.tracks, [
+      { id: "auto", kind: "video", language: "und", role: "main", label: "Video" },
+    ])
+  }
+})

@@ -1,4 +1,4 @@
-/*! Gotaku v0.1.13 — MIT License */
+/*! Gotaku v0.1.14 — MIT License */
 "use strict";
 (() => {
   // src/index.ts
@@ -318,7 +318,7 @@
       origin: "hls",
       capabilities: ["video"],
       expiresAt,
-      tracks: [{ id: "auto", type: "video", language: "und", role: "main", label: "Video" }],
+      tracks: [{ id: "auto", kind: "video", language: "und", role: "main", label: "Video" }],
       ranges: [],
       metadata: { label: m.label, mode: m.id, titleId, episodeId, number }
     }));
@@ -354,7 +354,7 @@
         origin: "hls",
         capabilities: ["video"],
         expiresAt: handleExp2,
-        tracks: [{ id: "auto", type: "video", language: "und", role: "main", label: "Video" }],
+        tracks: [{ id: "auto", kind: "video", language: "und", role: "main", label: "Video" }],
         ranges: [],
         handle: handle2,
         metadata: {
@@ -378,7 +378,7 @@
       origin: "http",
       capabilities: ["video"],
       expiresAt: handleExp,
-      tracks: [{ id: "auto", type: "video", language: "und", role: "main", label: "Video" }],
+      tracks: [{ id: "auto", kind: "video", language: "und", role: "main", label: "Video" }],
       ranges: [],
       handle
     };
