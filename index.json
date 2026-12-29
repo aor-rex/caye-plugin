@@ -4,12 +4,12 @@
     {
       "pluginId": "com.aorrex.gotaku",
       "name": "Gotaku",
-      "version": "0.1.13",
-      "url": "https://github.com/aor-rex/caye-plugin/releases/download/gotaku-v0.1.13/gotaku-0.1.13.caye.zip",
-      "digest": "6a4fa0dbaa870dd0b05d25386f470b0453beeecfd836245a4a389000c5e166e7",
+      "version": "0.1.14",
+      "url": "https://github.com/aor-rex/caye-plugin/releases/download/gotaku-v0.1.14/gotaku-0.1.14.caye.zip",
+      "digest": "c4e9ce40b83319a62b972715fb32f71f1cfdc4acf692c96922ae1f998de79339",
       "publisher": "aor-rex",
       "sdk": "^1.0.0",
-      "notes": "Fix source.find item shape (name/origin) so Caye accepts sub/dub/hsub sources.",
+      "notes": "Use Caye's track kind field so sub/dub/hsub sources pass validation and load in the app.",
       "description": "Stream anime from Gotaku (sub, dub, hsub).",
       "tags": [
         "anime",
