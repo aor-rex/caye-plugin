@@ -365,7 +365,7 @@ export async function resolve(_context: Context, input: any): Promise<any> {
   const manifest = await resolveEmbedManifest(embedUrl)
   const streamUrl = str(manifest?.source)
   if (streamUrl) {
-    const handle = await caye.http({
+    const res = await caye.http({
       url: streamUrl,
       method: "GET",
       mode: "handle",
@@ -375,7 +375,9 @@ export async function resolve(_context: Context, input: any): Promise<any> {
         origin: "https://gotakuplay.nl",
       },
     })
-    const handleExp = (handle && typeof handle === "object" && (handle as any).expiresAt) ? String((handle as any).expiresAt) : new Date(Date.now() + 30 * 60 * 1000).toISOString()
+    const handle = asRecord((res as any)?.handle)
+    if (!handle) throw new Error("Gotaku: no stream handle")
+    const handleExp = str(handle.expiresAt) || new Date(Date.now() + 30 * 60 * 1000).toISOString()
     return {
       id: sourceId,
       origin: "hls",
@@ -392,7 +394,7 @@ export async function resolve(_context: Context, input: any): Promise<any> {
   }
 
   // Fallback: return embed page handle (may not be directly playable)
-  const handle = await caye.http({
+  const res = await caye.http({
     url: embedUrl,
     method: "GET",
     mode: "handle",
@@ -401,7 +403,9 @@ export async function resolve(_context: Context, input: any): Promise<any> {
       referer: SITE + "/",
     },
   })
-  const handleExp = (handle && typeof handle === "object" && (handle as any).expiresAt) ? String((handle as any).expiresAt) : new Date(Date.now() + 30 * 60 * 1000).toISOString()
+  const handle = asRecord((res as any)?.handle)
+  if (!handle) throw new Error("Gotaku: no stream handle")
+  const handleExp = str(handle.expiresAt) || new Date(Date.now() + 30 * 60 * 1000).toISOString()
   return {
     id: sourceId,
     origin: "http",

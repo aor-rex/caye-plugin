@@ -1,4 +1,4 @@
-/*! Gotaku v0.1.14 — MIT License */
+/*! Gotaku v0.1.15 — MIT License */
 "use strict";
 (() => {
   // src/index.ts
@@ -338,7 +338,7 @@
     const manifest = await resolveEmbedManifest(embedUrl);
     const streamUrl = str(manifest?.source);
     if (streamUrl) {
-      const handle2 = await caye.http({
+      const res2 = await caye.http({
         url: streamUrl,
         method: "GET",
         mode: "handle",
@@ -348,7 +348,9 @@
           origin: "https://gotakuplay.nl"
         }
       });
-      const handleExp2 = handle2 && typeof handle2 === "object" && handle2.expiresAt ? String(handle2.expiresAt) : new Date(Date.now() + 30 * 60 * 1e3).toISOString();
+      const handle2 = asRecord(res2?.handle);
+      if (!handle2) throw new Error("Gotaku: no stream handle");
+      const handleExp2 = str(handle2.expiresAt) || new Date(Date.now() + 30 * 60 * 1e3).toISOString();
       return {
         id: sourceId,
         origin: "hls",
@@ -363,7 +365,7 @@
         }
       };
     }
-    const handle = await caye.http({
+    const res = await caye.http({
       url: embedUrl,
       method: "GET",
       mode: "handle",
@@ -372,7 +374,9 @@
         referer: SITE + "/"
       }
     });
-    const handleExp = handle && typeof handle === "object" && handle.expiresAt ? String(handle.expiresAt) : new Date(Date.now() + 30 * 60 * 1e3).toISOString();
+    const handle = asRecord(res?.handle);
+    if (!handle) throw new Error("Gotaku: no stream handle");
+    const handleExp = str(handle.expiresAt) || new Date(Date.now() + 30 * 60 * 1e3).toISOString();
     return {
       id: sourceId,
       origin: "http",
