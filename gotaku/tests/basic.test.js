@@ -153,3 +153,181 @@ test("resolve hls returns the issued handle from res.handle with its expiry", as
   assert.deepEqual(res.handle, inner)
   assert.equal(res.metadata.title, "Ep 2")
 })
+
+function binaryFetchResponse(bytes, contentType = "application/octet-stream") {
+  const body = Buffer.from(bytes)
+  return {
+    status: 200,
+    headers: { get: (name) => (name.toLowerCase() === "content-type" ? contentType : null) },
+    arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength),
+  }
+}
+
+async function hkdfPlaylistKey(keySeedBytes, token) {
+  const imported = await crypto.subtle.importKey("raw", keySeedBytes, "HKDF", false, ["deriveBits"])
+  const bits = await crypto.subtle.deriveBits(
+    { name: "HKDF", hash: "SHA-256", salt: new TextEncoder().encode(token), info: new TextEncoder().encode("pl|v1") },
+    imported,
+    256,
+  )
+  return new Uint8Array(bits)
+}
+
+async function encryptPlaylist(keySeedBytes, token, text) {
+  const key = await hkdfPlaylistKey(keySeedBytes, token)
+  const imported = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["encrypt"])
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, imported, new TextEncoder().encode(text)))
+  const out = new Uint8Array(iv.length + ct.length)
+  out.set(iv)
+  out.set(ct, iv.length)
+  return out
+}
+
+function segmentCounter(segmentUrl) {
+  const pathname = new URL(segmentUrl).pathname
+  const parts = pathname.split("/").filter(Boolean)
+  const t6 = parts.slice(2).join("/").replace(/\.[^./]*$/, "")
+  return t6
+}
+
+async function aesCtrWithT6(keySeedBytes, segmentUrl, data) {
+  const t6 = segmentCounter(segmentUrl)
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t6)))
+  const counter = new Uint8Array(16)
+  counter.set(digest.subarray(0, 8), 0)
+  const key = await crypto.subtle.importKey("raw", keySeedBytes, "AES-CTR", false, ["encrypt", "decrypt"])
+  return new Uint8Array(await crypto.subtle.encrypt({ name: "AES-CTR", counter, length: 128 }, key, data))
+}
+
+function parseRouteQuery(routeUrl) {
+  const q = routeUrl.split("?")[1]
+  const params = new URLSearchParams(q)
+  return { d: params.get("d"), sig: params.get("sig") }
+}
+
+test("resolve stages a rewritten master playlist and the stream route decrypts playlists and segments", async () => {
+  const embedUrl = "https://embed.test/e/3"
+  const base = "https://manifest.test/m"
+  const stamp = "stamp-route"
+  const keySeedBytes = crypto.getRandomValues(new Uint8Array(32))
+  const keySeed = b64urlEncode(keySeedBytes)
+  const token = "pl-token-1"
+  const streamUrl = `https://stream.test/p/1/123/${token}/master`
+  const variant360 = `https://stream.test/p/1/123/${token}/v360`
+  const variant720 = `https://stream.test/p/1/123/${token}/v720`
+  const variant1080 = `https://stream.test/p/1/123/${token}/v1080`
+  const segmentUrl = "https://cdn.test/s/1/seg0.ts"
+
+  const masterText = [
+    "#EXTM3U",
+    "#EXT-X-VERSION:4",
+    "#EXT-X-STREAM-INF:BANDWIDTH=563200,RESOLUTION=640x360",
+    variant360,
+    "#EXT-X-STREAM-INF:BANDWIDTH=2048000,RESOLUTION=1280x720",
+    variant720,
+    "#EXT-X-STREAM-INF:BANDWIDTH=3891200,RESOLUTION=1920x1080",
+    variant1080,
+    "",
+  ].join("\n")
+  const variantText = [
+    "#EXTM3U",
+    "#EXT-X-VERSION:3",
+    "#EXT-X-TARGETDURATION:5",
+    "#EXT-X-MEDIA-SEQUENCE:0",
+    "#EXT-X-PLAYLIST-TYPE:VOD",
+    "#EXTINF:5.000000,",
+    segmentUrl,
+    "#EXT-X-ENDLIST",
+    "",
+  ].join("\n")
+
+  const masterBlob = await encryptPlaylist(keySeedBytes, token, masterText)
+  const variantBlob = await encryptPlaylist(keySeedBytes, token, variantText)
+
+  const plainSegment = new Uint8Array(8192 + 128)
+  for (let i = 0; i < plainSegment.length; i++) plainSegment[i] = i % 251
+  const encryptedHead = await aesCtrWithT6(keySeedBytes, segmentUrl, plainSegment.subarray(0, 8192))
+  const encryptedSegment = new Uint8Array(plainSegment.length)
+  encryptedSegment.set(encryptedHead)
+  encryptedSegment.set(plainSegment.subarray(8192), 8192)
+
+  const records = new Map()
+  let stagedText = ""
+  globalThis.caye.records = {
+    async get({ key }) {
+      if (!records.has(key)) throw { code: "not_found" }
+      return { revision: "1", value: { kind: "text", text: records.get(key) } }
+    },
+    async set({ key, value }) {
+      records.set(key, value.text)
+      return { revision: "1", value }
+    },
+  }
+  globalThis.caye.stage = async ({ data, mediaType, final }) => {
+    assert.equal(final, true)
+    assert.equal(mediaType, "application/vnd.apple.mpegurl")
+    stagedText = Buffer.from(data, "base64").toString("utf8")
+    return {
+      handle: { id: "handle-staged", size: Buffer.from(data, "base64").length, mediaType, expiresAt: "2027-01-03T00:00:00Z" },
+    }
+  }
+  globalThis.caye.http = async (opts) => {
+    if (opts.url === embedUrl) {
+      return {
+        status: 200,
+        body: `<div data-manifest-base="${base}" data-manifest-stamp="${stamp}"></div>`,
+        headers: {},
+      }
+    }
+    if (opts.url.startsWith(`${base}/`)) {
+      const payload = await decryptManifestToken(opts.url.slice(base.length + 1))
+      const nonce = b64urlDecode(payload.nonce)
+      const body = await encryptManifestResponse(nonce, {
+        source: streamUrl,
+        keySeed,
+        token,
+        title: "Ep 3",
+        expiresAt: 12345,
+        obf: { segmentBytes: 8192, version: 1, mode: "encrypted" },
+      })
+      return { status: 200, body, headers: {} }
+    }
+    return { status: 404, body: "", headers: {} }
+  }
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("/episodes/")) {
+      return jsonFetchResponse({ data: { url: embedUrl } })
+    }
+    if (url === streamUrl) return binaryFetchResponse(masterBlob)
+    if (url === variant360) return binaryFetchResponse(variantBlob)
+    if (url === segmentUrl) return binaryFetchResponse(encryptedSegment)
+    throw new Error(`unexpected fetch: ${url}`)
+  }
+
+  const resolved = await mod.resolve({}, { ref: { nativeId: "t/e/3" }, sourceId: "sub" })
+  assert.equal(resolved.origin, "artifact")
+  assert.equal(resolved.handle.id, "handle-staged")
+  assert.equal(resolved.expiresAt, "2027-01-03T00:00:00Z")
+  assert.equal((stagedText.match(/#EXT-X-STREAM-INF/g) || []).length, 3)
+  const variantLines = stagedText.split("\n").filter((l) => l.startsWith("/p/com.aorrex.gotaku/stream/v?"))
+  assert.equal(variantLines.length, 3)
+
+  const vq = parseRouteQuery(variantLines[0])
+  const variantRes = await mod.handleStreamRoute({ method: "GET", path: "/stream/v", query: vq, headers: {} })
+  assert.equal(variantRes.status, 200)
+  assert.equal(variantRes.headers["content-type"], "application/vnd.apple.mpegurl")
+  assert.ok(variantRes.body.includes("#EXTINF:5.000000,"))
+  const segmentLines = variantRes.body.split("\n").filter((l) => l.startsWith("/p/com.aorrex.gotaku/stream/s?"))
+  assert.equal(segmentLines.length, 1)
+
+  const sq = parseRouteQuery(segmentLines[0])
+  const segmentRes = await mod.handleStreamRoute({ method: "GET", path: "/stream/s", query: sq, headers: {} })
+  assert.equal(segmentRes.status, 200)
+  assert.equal(segmentRes.headers["content-type"], "video/mp2t")
+  const decrypted = new Uint8Array(Buffer.from(segmentRes.bodyBase64, "base64"))
+  assert.deepEqual(decrypted, plainSegment)
+
+  const bad = await mod.handleStreamRoute({ method: "GET", path: "/stream/v", query: { d: vq.d, sig: "tampered" }, headers: {} })
+  assert.equal(bad.status, 403)
+})

@@ -59,9 +59,39 @@ export interface HttpResponse {
   url?: string
 }
 
+export interface RouteRequest {
+  method: string
+  path: string
+  query: Record<string, string | string[] | undefined>
+  headers: Record<string, string>
+  body?: string
+  bodyBase64?: string
+}
+
+export interface RouteResponse {
+  status?: number
+  headers?: Record<string, string>
+  body?: string
+  bodyBase64?: string
+}
+
+export interface StagedHandle {
+  id: string
+  size: number
+  mediaType: string
+  expiresAt: string
+}
+
 export interface API {
   register(providerId: string, handlers: Record<string, unknown>): void
+  route(routeId: string, handler: (req: RouteRequest) => Promise<RouteResponse> | RouteResponse): void
   http(input: { url: string; method?: string; headers?: Record<string, string>; body?: string; mode?: string }): Promise<HttpResponse>
+  stage(input: { id?: string; data?: string; mediaType?: string; final?: boolean }): Promise<{ id?: string; handle?: StagedHandle }>
+  records: {
+    get(input: { key: string; scope?: string }): Promise<{ revision: string; value: any }>
+    set(input: { key: string; scope?: string; value: any; expectedRevision?: string; label?: string }): Promise<{ revision: string; value: any }>
+    delete(input: { key: string; scope?: string }): Promise<void>
+  }
   log(message: string): Promise<void> | void
 }
 

@@ -1,4 +1,4 @@
-/*! Gotaku v0.1.15 — MIT License */
+/*! Gotaku v0.2.0 — MIT License */
 "use strict";
 (() => {
   // src/index.ts
@@ -43,15 +43,14 @@
     });
     return { status: res.status, body: typeof res.body === "string" ? res.body : "", headers: res.headers || {} };
   }
-  async function httpBytes(url, referer = SITE + "/") {
-    const res = await fetch(url, {
-      method: "GET",
-      headers: {
-        accept: "*/*",
-        "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        referer
-      }
-    });
+  async function httpBytes(url, referer = SITE + "/", origin, accept = "*/*") {
+    const headers = {
+      accept,
+      "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      referer
+    };
+    if (origin) headers.origin = origin;
+    const res = await fetch(url, { method: "GET", headers });
     const bytes = new Uint8Array(await res.arrayBuffer());
     const ct = String(res.headers.get("content-type") || "").toLowerCase();
     return { status: res.status, bytes, contentType: ct };
@@ -148,6 +147,286 @@
     const out = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
     return out;
+  }
+  function bytesToBase64(bytes) {
+    const chunk = 32768;
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + chunk)));
+    }
+    return btoa(bin);
+  }
+  function bytesToB64url(bytes) {
+    return bytesToBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  }
+  function hexToBytes(hex) {
+    const out = new Uint8Array(Math.floor(hex.length / 2));
+    for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    return out;
+  }
+  function randomHex(byteCount) {
+    const raw = new Uint8Array(byteCount);
+    crypto.getRandomValues(raw);
+    let out = "";
+    for (let i = 0; i < raw.length; i++) out += raw[i].toString(16).padStart(2, "0");
+    return out;
+  }
+  function syncCrypto() {
+    return globalThis.caye?.crypto;
+  }
+  async function hkdfDerive(secret, salt, info, length = 32) {
+    const cc = syncCrypto();
+    if (cc?.deriveKey) {
+      return cc.deriveKey({ algorithm: "hkdf", secret, salt, info, hash: "sha256", length });
+    }
+    const imported = await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits(
+      { name: "HKDF", hash: "SHA-256", salt, info },
+      imported,
+      length * 8
+    );
+    return new Uint8Array(bits);
+  }
+  async function aesGcmDecrypt(key, iv, data) {
+    const cc = syncCrypto();
+    if (cc?.decrypt) {
+      return cc.decrypt({ algorithm: "aes-gcm", key, data, iv });
+    }
+    const imported = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["decrypt"]);
+    return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, imported, data));
+  }
+  async function aesCtrDecrypt(key, counter, data) {
+    const cc = syncCrypto();
+    if (cc?.decrypt) {
+      return cc.decrypt({ algorithm: "aes-ctr", key, data, iv: counter });
+    }
+    const imported = await crypto.subtle.importKey("raw", key, "AES-CTR", false, ["decrypt"]);
+    return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-CTR", counter, length: 128 }, imported, data));
+  }
+  async function sha256Bytes(data) {
+    const cc = syncCrypto();
+    if (cc?.digest) {
+      return cc.digest("sha256", data);
+    }
+    return new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+  }
+  async function hmacSha256(key, data) {
+    const payload = new TextEncoder().encode(data);
+    const cc = syncCrypto();
+    if (cc?.mac) {
+      return cc.mac("sha256", key, payload);
+    }
+    const imported = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    return new Uint8Array(await crypto.subtle.sign("HMAC", imported, payload));
+  }
+  function urlPathname(url) {
+    const match = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^/?#]*(.*)$/.exec(url);
+    let rest = match ? match[1] : url;
+    const cut = rest.search(/[?#]/);
+    if (cut >= 0) rest = rest.slice(0, cut);
+    return rest || "/";
+  }
+  function urlPathParts(url) {
+    return urlPathname(url).split("/").filter(Boolean);
+  }
+  function playlistToken(url) {
+    return urlPathParts(url)[3] || "";
+  }
+  function segmentT6(url) {
+    return urlPathParts(url).slice(2).join("/").replace(/\.[^./]*$/, "");
+  }
+  function resolveUrl(base, ref) {
+    if (/^https?:\/\//i.test(ref)) return ref;
+    if (ref.startsWith("//")) return "https:" + ref;
+    if (ref.startsWith("/")) {
+      const host = /^(https?:\/\/[^/]+)/i.exec(base);
+      return (host ? host[1] : "") + ref;
+    }
+    const slash = base.split(/[?#]/)[0].lastIndexOf("/");
+    return base.slice(0, slash + 1) + ref;
+  }
+  async function decryptPlaylistText(keySeed, token, raw) {
+    if (raw.length >= 4 && raw[0] === 35 && raw[1] === 69 && raw[2] === 88 && raw[3] === 84) {
+      return new TextDecoder().decode(raw);
+    }
+    if (raw.length < 29) throw new Error("Gotaku: playlist payload invalid");
+    const key = await hkdfDerive(
+      b64urlDecode(keySeed),
+      new TextEncoder().encode(token),
+      new TextEncoder().encode("pl|v1"),
+      32
+    );
+    const iv = raw.subarray(0, 12);
+    const ciphertext = raw.subarray(12);
+    const plain = await aesGcmDecrypt(key, iv, ciphertext);
+    return new TextDecoder().decode(plain);
+  }
+  var STREAM_ROUTE_BASE = "/p/com.aorrex.gotaku/stream";
+  var STREAM_SECRET_KEY = "stream-signing-secret";
+  var STREAM_URL_TTL_SECONDS = 6 * 60 * 60;
+  var STREAM_REFERER_ORIGIN = "https://gotakuplay.nl";
+  var STREAM_HEADERS = {
+    "access-control-allow-origin": "*",
+    "access-control-allow-methods": "GET, HEAD, OPTIONS",
+    "access-control-allow-headers": "*"
+  };
+  async function readStreamSecret() {
+    try {
+      const rec = await caye.records.get({ key: STREAM_SECRET_KEY, scope: "server" });
+      const value = asRecord(rec?.value);
+      if (value?.kind === "text" && typeof value.text === "string" && /^[0-9a-f]{64}$/.test(value.text)) {
+        return value.text;
+      }
+    } catch {
+    }
+    return "";
+  }
+  async function getStreamSecret() {
+    const existing = await readStreamSecret();
+    if (existing) return existing;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const secret = randomHex(32);
+      try {
+        await caye.records.set({
+          key: STREAM_SECRET_KEY,
+          scope: "server",
+          label: "Gotaku stream signing secret",
+          expectedRevision: "0",
+          value: { kind: "text", text: secret }
+        });
+        return secret;
+      } catch (err) {
+        const current = await readStreamSecret();
+        if (current) return current;
+        if (attempt === 2) throw err;
+      }
+    }
+    throw new Error("Gotaku: unable to create stream signing secret");
+  }
+  function stringConstantTimeEqual(a, b) {
+    if (a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    return diff === 0;
+  }
+  async function makeStreamUrl(kind, payload) {
+    const secret = hexToBytes(await getStreamSecret());
+    const encoded = bytesToB64url(new TextEncoder().encode(JSON.stringify(payload)));
+    const signature = bytesToB64url(await hmacSha256(secret, `${kind}.${encoded}`));
+    return `${STREAM_ROUTE_BASE}/${kind}?d=${encoded}&sig=${signature}`;
+  }
+  async function readStreamPayload(kind, d, sig) {
+    if (!d || !sig) return null;
+    const secretHex = await readStreamSecret();
+    if (!secretHex) return null;
+    const expected = bytesToB64url(await hmacSha256(hexToBytes(secretHex), `${kind}.${d}`));
+    if (!stringConstantTimeEqual(expected, sig)) return null;
+    try {
+      const parsed = asRecord(JSON.parse(new TextDecoder().decode(b64urlDecode(d))));
+      if (!parsed) return null;
+      const u = typeof parsed.u === "string" ? parsed.u : "";
+      const k = typeof parsed.k === "string" ? parsed.k : "";
+      const n = typeof parsed.n === "number" && parsed.n > 0 ? Math.trunc(parsed.n) : 8192;
+      const e = typeof parsed.e === "number" ? parsed.e : 0;
+      const r = typeof parsed.r === "string" ? parsed.r : void 0;
+      if (!/^https?:\/\//i.test(u) || !k || e < Math.floor(Date.now() / 1e3)) return null;
+      return { u, k, n, r, e };
+    } catch {
+      return null;
+    }
+  }
+  function routeQueryValue(req, name) {
+    const value = req?.query?.[name];
+    if (typeof value === "string") return value;
+    if (Array.isArray(value) && typeof value[0] === "string") return value[0];
+    return "";
+  }
+  async function decryptSegmentBytes(keySeed, segmentUrl, bytes, segmentBytes) {
+    const n = Math.max(0, Math.min(segmentBytes, bytes.length));
+    if (n === 0) return bytes;
+    const digest = await sha256Bytes(new TextEncoder().encode(segmentT6(segmentUrl)));
+    const counter = new Uint8Array(16);
+    counter.set(digest.subarray(0, 8), 0);
+    const plain = await aesCtrDecrypt(b64urlDecode(keySeed), counter, bytes.subarray(0, n));
+    const out = new Uint8Array(bytes.length);
+    out.set(plain, 0);
+    out.set(bytes.subarray(n), n);
+    return out;
+  }
+  function textError(status, message) {
+    return { status, headers: { ...STREAM_HEADERS, "content-type": "text/plain; charset=utf-8" }, body: message };
+  }
+  async function rewriteVariantPlaylist(payload) {
+    const res = await httpBytes(payload.u, payload.r || SITE + "/", STREAM_REFERER_ORIGIN);
+    if (res.status < 200 || res.status >= 300) return textError(502, `upstream playlist returned ${res.status}`);
+    const token = playlistToken(payload.u);
+    if (!token) return textError(502, "upstream playlist token missing");
+    let text;
+    try {
+      text = await decryptPlaylistText(payload.k, token, res.bytes);
+    } catch {
+      return textError(502, "upstream playlist could not be decrypted");
+    }
+    const expiresAt = Math.floor(Date.now() / 1e3) + STREAM_URL_TTL_SECONDS;
+    const lines = text.split(/\r?\n/);
+    const out = [];
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) {
+        out.push(line);
+        continue;
+      }
+      const segmentUrl = resolveUrl(payload.u, trimmed);
+      const signed = await makeStreamUrl("s", {
+        u: segmentUrl,
+        k: payload.k,
+        n: payload.n,
+        r: payload.r,
+        e: expiresAt
+      });
+      out.push(signed);
+    }
+    return {
+      status: 200,
+      headers: { ...STREAM_HEADERS, "content-type": "application/vnd.apple.mpegurl", "cache-control": "no-store" },
+      body: out.join("\n")
+    };
+  }
+  async function serveSegment(payload) {
+    const res = await httpBytes(payload.u, payload.r || SITE + "/", STREAM_REFERER_ORIGIN);
+    if (res.status < 200 || res.status >= 300) return textError(502, `upstream segment returned ${res.status}`);
+    let bytes = res.bytes;
+    try {
+      bytes = await decryptSegmentBytes(payload.k, payload.u, bytes, payload.n);
+    } catch {
+      return textError(502, "upstream segment could not be decrypted");
+    }
+    return {
+      status: 200,
+      headers: { ...STREAM_HEADERS, "content-type": "video/mp2t", "cache-control": "no-store" },
+      bodyBase64: bytesToBase64(bytes)
+    };
+  }
+  async function handleStreamRoute(req) {
+    const method = String(req?.method || "GET").toUpperCase();
+    if (method === "OPTIONS") return { status: 204, headers: STREAM_HEADERS };
+    if (method !== "GET" && method !== "HEAD") return textError(405, "method not allowed");
+    const path = String(req?.path || "");
+    const kind = path.endsWith("/v") ? "v" : path.endsWith("/s") ? "s" : "";
+    if (!kind) return textError(404, "not found");
+    const payload = await readStreamPayload(kind, routeQueryValue(req, "d"), routeQueryValue(req, "sig"));
+    if (!payload) return textError(403, "invalid or expired stream link");
+    if (method === "HEAD") {
+      return {
+        status: 200,
+        headers: {
+          ...STREAM_HEADERS,
+          "content-type": kind === "v" ? "application/vnd.apple.mpegurl" : "video/mp2t",
+          "cache-control": "no-store"
+        }
+      };
+    }
+    return kind === "v" ? rewriteVariantPlaylist(payload) : serveSegment(payload);
   }
   async function decryptManifestResponse(nonce, bodyText) {
     const enc = b64urlDecode(bodyText.trim());
@@ -324,6 +603,28 @@
     }));
     return { items, state: "complete" };
   }
+  async function rewriteMasterPlaylist(text, streamUrl, keySeed, segmentBytes, referer) {
+    const expiresAt = Math.floor(Date.now() / 1e3) + STREAM_URL_TTL_SECONDS;
+    const lines = text.split(/\r?\n/);
+    const out = [];
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) {
+        out.push(line);
+        continue;
+      }
+      const variantUrl = resolveUrl(streamUrl, trimmed);
+      const signed = await makeStreamUrl("v", {
+        u: variantUrl,
+        k: keySeed,
+        n: segmentBytes,
+        r: referer,
+        e: expiresAt
+      });
+      out.push(signed);
+    }
+    return out.join("\n");
+  }
   async function resolve(_context, input) {
     const ref = asRecord(input?.ref) || {};
     const nativeId = cleanText(ref.nativeId, 200);
@@ -337,6 +638,41 @@
     if (!embedUrl) throw new Error("Gotaku: no embed url");
     const manifest = await resolveEmbedManifest(embedUrl);
     const streamUrl = str(manifest?.source);
+    const keySeed = str(manifest?.keySeed);
+    const obf = asRecord(manifest?.obf);
+    const segmentBytes = num(obf?.segmentBytes) || 8192;
+    if (streamUrl && keySeed) {
+      const token = str(manifest?.token) || playlistToken(streamUrl);
+      if (token) {
+        const masterRes = await httpBytes(streamUrl, embedUrl, STREAM_REFERER_ORIGIN);
+        if (masterRes.status >= 200 && masterRes.status < 300 && masterRes.bytes.length > 0) {
+          const masterText = await decryptPlaylistText(keySeed, token, masterRes.bytes);
+          const rewritten = await rewriteMasterPlaylist(masterText, streamUrl, keySeed, segmentBytes, embedUrl);
+          const staged = await caye.stage({
+            data: bytesToBase64(new TextEncoder().encode(rewritten)),
+            mediaType: "application/vnd.apple.mpegurl",
+            final: true
+          });
+          const handle2 = asRecord(staged?.handle);
+          if (handle2) {
+            const handleExp2 = str(handle2.expiresAt) || new Date(Date.now() + 5 * 60 * 1e3).toISOString();
+            return {
+              id: sourceId,
+              origin: "artifact",
+              capabilities: ["video"],
+              expiresAt: handleExp2,
+              tracks: [{ id: "auto", kind: "video", language: "und", role: "main", label: "Video" }],
+              ranges: [],
+              handle: handle2,
+              metadata: {
+                title: str(manifest?.title),
+                expiresAt: num(manifest?.expiresAt)
+              }
+            };
+          }
+        }
+      }
+    }
     if (streamUrl) {
       const res2 = await caye.http({
         url: streamUrl,
@@ -390,5 +726,8 @@
   caye.register(PROVIDER_ID, {
     source: { search, read, list, find, resolve }
   });
+  if (typeof caye.route === "function") {
+    caye.route("stream", handleStreamRoute);
+  }
 })();
 //# sourceMappingURL=backend.js.map
