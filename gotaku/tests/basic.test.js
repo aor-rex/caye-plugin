@@ -18,11 +18,36 @@ test("search returns empty for blank query", async () => {
   assert.deepEqual(res, { items: [], state: "complete" })
 })
 
-test("find returns Caye source tracks with kind", async () => {
+test("list returns audio choices for Caye source selection", async () => {
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("/episodes")) {
+      return jsonFetchResponse({ data: [
+        { id: "e1", number: 1, name: "Ep 1", sub: true, dub: false },
+        { id: "e2", number: 2, name: "Ep 2", sub: true, dub: true },
+      ] })
+    }
+    throw new Error(`unexpected fetch: ${url}`)
+  }
+  globalThis.caye.http = async () => ({ status: 200, body: "", headers: {} })
+  const res = await mod.list({}, { nativeId: "yvjik6" })
+  assert.equal(res.state, "complete")
+  assert.equal(res.installments.length, 2)
+  assert.deepEqual(res.choices, {
+    audio: [
+      { id: "sub", label: "Sub" },
+      { id: "hard_sub", label: "Hardsub" },
+      { id: "dub", label: "Dub" },
+    ],
+  })
+})
+
+test("find returns Caye source tracks with kind and audio choices", async () => {
   const res = await mod.find({}, { nativeId: "a5c0j6/pzcaix/1" })
   assert.equal(res.items.length, 3)
+  assert.deepEqual(res.items.map((item) => item.id), ["sub", "hard_sub", "dub"])
   for (const item of res.items) {
     assert.equal(item.origin, "hls")
+    assert.equal(item.choices?.audio, item.id)
     assert.deepEqual(item.tracks, [
       { id: "auto", kind: "video", language: "und", role: "main", label: "Video" },
     ])

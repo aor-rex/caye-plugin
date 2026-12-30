@@ -1,4 +1,4 @@
-/*! Gotaku v0.2.0 — MIT License */
+/*! Gotaku v0.2.1 — MIT License */
 "use strict";
 (() => {
   // src/index.ts
@@ -567,12 +567,24 @@
   }
   async function list(_context, ref) {
     const titleId = cleanText(ref?.nativeId, 100);
-    if (!titleId) return { installments: [], state: "complete" };
+    if (!titleId) return { installments: [], choices: { audio: [] }, state: "complete" };
     const payload = await apiGetEncrypted(`/titles/${encodeURIComponent(titleId)}/episodes`);
     const data = asRecord(payload);
     const eps = asArray(data?.data).map((x) => asRecord(x)).filter(Boolean);
     const installments = eps.map((ep) => episodeRef(titleId, ep));
-    return { installments, state: "complete" };
+    const hasSub = eps.some((ep) => ep.sub === true);
+    const hasDub = eps.some((ep) => ep.dub === true);
+    const audio = [
+      ...hasSub ? [{ id: "sub", label: "Sub" }] : [],
+      { id: "hard_sub", label: "Hardsub" },
+      ...hasDub ? [{ id: "dub", label: "Dub" }] : []
+    ];
+    const finalAudio = audio.length > 0 ? audio : [
+      { id: "sub", label: "Sub" },
+      { id: "hard_sub", label: "Hardsub" },
+      { id: "dub", label: "Dub" }
+    ];
+    return { installments, choices: { audio: finalAudio }, state: "complete" };
   }
   function parseEpisodeNativeId(nativeId) {
     const parts = nativeId.split("/");
@@ -586,9 +598,9 @@
     const { titleId, episodeId, number } = parseEpisodeNativeId(nativeId);
     if (!episodeId) return { items: [], state: "complete" };
     const modes = [
-      { id: "sub", label: "Sub" },
-      { id: "hard_sub", label: "Hardsub" },
-      { id: "dub", label: "Dub" }
+      { id: "sub", label: "Sub", audio: "sub" },
+      { id: "hard_sub", label: "Hardsub", audio: "hard_sub" },
+      { id: "dub", label: "Dub", audio: "dub" }
     ];
     const expiresAt = new Date(Date.now() + 30 * 60 * 1e3).toISOString();
     const items = modes.map((m) => ({
@@ -599,6 +611,7 @@
       expiresAt,
       tracks: [{ id: "auto", kind: "video", language: "und", role: "main", label: "Video" }],
       ranges: [],
+      choices: { audio: m.audio },
       metadata: { label: m.label, mode: m.id, titleId, episodeId, number }
     }));
     return { items, state: "complete" };

@@ -8,7 +8,7 @@
     "streaming"
   ],
   "publisher": "aor-rex",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "license": "MIT",
   "sdk": "^1.0.0",
   "backend": "backend.js",
@@ -57,5 +57,5 @@
       ]
     }
   ],
-  "releaseNotes": "Play Gotaku streams through a signed local HLS route with decrypted playlists and segments."
+  "releaseNotes": "Expose Sub/Dub/Hardsub as Caye audio source choices so they appear in the player."
 }

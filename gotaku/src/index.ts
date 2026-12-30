@@ -599,12 +599,25 @@ function episodeRef(titleId: string, ep: AnyRecord): AnyRecord {
 
 export async function list(_context: Context, ref: any): Promise<any> {
   const titleId = cleanText(ref?.nativeId, 100)
-  if (!titleId) return { installments: [], state: "complete" }
+  if (!titleId) return { installments: [], choices: { audio: [] }, state: "complete" }
   const payload = await apiGetEncrypted(`/titles/${encodeURIComponent(titleId)}/episodes`)
   const data = asRecord(payload)
   const eps = asArray(data?.data).map((x) => asRecord(x)).filter(Boolean) as AnyRecord[]
   const installments = eps.map((ep) => episodeRef(titleId, ep))
-  return { installments, state: "complete" }
+  const hasSub = eps.some((ep) => ep.sub === true)
+  const hasDub = eps.some((ep) => ep.dub === true)
+  const audio = [
+    ...(hasSub ? [{ id: "sub", label: "Sub" }] : []),
+    { id: "hard_sub", label: "Hardsub" },
+    ...(hasDub ? [{ id: "dub", label: "Dub" }] : []),
+  ]
+  // If flags were missing, still expose all modes.
+  const finalAudio = audio.length > 0 ? audio : [
+    { id: "sub", label: "Sub" },
+    { id: "hard_sub", label: "Hardsub" },
+    { id: "dub", label: "Dub" },
+  ]
+  return { installments, choices: { audio: finalAudio }, state: "complete" }
 }
 
 function parseEpisodeNativeId(nativeId: string): { titleId: string; episodeId: string; number: number } {
@@ -620,10 +633,10 @@ export async function find(_context: Context, ref: any): Promise<any> {
   const { titleId, episodeId, number } = parseEpisodeNativeId(nativeId)
   if (!episodeId) return { items: [], state: "complete" }
 
-  const modes: Array<{ id: string; label: string }> = [
-    { id: "sub", label: "Sub" },
-    { id: "hard_sub", label: "Hardsub" },
-    { id: "dub", label: "Dub" },
+  const modes: Array<{ id: string; label: string; audio: string }> = [
+    { id: "sub", label: "Sub", audio: "sub" },
+    { id: "hard_sub", label: "Hardsub", audio: "hard_sub" },
+    { id: "dub", label: "Dub", audio: "dub" },
   ]
   const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString()
   const items = modes.map((m) => ({
@@ -634,6 +647,7 @@ export async function find(_context: Context, ref: any): Promise<any> {
     expiresAt,
     tracks: [{ id: "auto", kind: "video", language: "und", role: "main", label: "Video" }],
     ranges: [],
+    choices: { audio: m.audio },
     metadata: { label: m.label, mode: m.id, titleId, episodeId, number },
   }))
   return { items, state: "complete" }
